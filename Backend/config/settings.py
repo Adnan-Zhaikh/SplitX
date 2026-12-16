@@ -28,6 +28,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
+CORS_ALLOWED_ORIGINS = [
+    "https://split-x-six.vercel.app",
+]
+
 def env(name: str, default=None):
     value = os.environ.get(name)
 
