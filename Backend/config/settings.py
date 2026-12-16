@@ -93,6 +93,16 @@ ALLOWED_HOSTS = env_list(
     "localhost,127.0.0.1,[::1]"
 )
 
+# Render production hostname
+RENDER_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME")
+
+if RENDER_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_HOSTNAME)
+
+# Explicit fallback for SplitX deployment
+if "splitx-w5yv.onrender.com" not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append("splitx-w5yv.onrender.com")
+
 # Automatically include Render hostname.
 RENDER_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME")
 
