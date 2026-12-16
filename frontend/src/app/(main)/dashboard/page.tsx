@@ -8,7 +8,6 @@ import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import GroupDetailsModal from "@/components/dashboard/GroupDetailsModal";
 import GroupList from "@/components/dashboard/GroupList";
 import InviteFriends from "@/components/dashboard/InviteFriends";
-import { mockApi } from "@/components/dashboard/mockData";
 import QuickActions from "@/components/dashboard/QuickActions";
 import ReceiptScanner from "@/components/dashboard/ReceiptScanner";
 import RecentTransactions from "@/components/dashboard/RecentTransactions";
@@ -16,6 +15,7 @@ import SummaryCards from "@/components/dashboard/SummaryCards";
 import type { DashboardData, DashboardGroup, Friend } from "@/components/dashboard/types";
 import { useAuth } from "@/hooks/useAuth";
 import type { UserSummary } from "@/types/auth";
+import { fetchDashboard } from "@/lib/dashboard";
 
 /** Only one modal is open at a time. */
 type ModalState =
@@ -42,8 +42,7 @@ export default function DashboardPage() {
     let cancelled = false;
     setData(null);
     setLoadError(null);
-    mockApi
-      .getDashboardData(me)
+    fetchDashboard()
       .then((result) => {
         if (cancelled) return;
         setData(result);
@@ -55,7 +54,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [me, reloadKey]);
+  }, [reloadKey]);
 
   const closeModal = useCallback(() => setModal({ kind: "none" }), []);
 

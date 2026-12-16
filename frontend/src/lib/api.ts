@@ -134,6 +134,15 @@ const ENDPOINT_ENV = {
   register: process.env.NEXT_PUBLIC_API_PATH_REGISTER,
   currentUser: process.env.NEXT_PUBLIC_API_PATH_CURRENT_USER,
   logout: process.env.NEXT_PUBLIC_API_PATH_LOGOUT,
+  dashboard: process.env.NEXT_PUBLIC_API_PATH_DASHBOARD,
+  settlementsSummary: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_SUMMARY,
+  settlementsBalances: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_BALANCES,
+  settlementsSuggestions: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_SUGGESTIONS,
+  settlementsRecord: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_RECORD,
+  settlementsHistory: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_HISTORY,
+  settlementDetail: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENT_DETAIL,
+  settlementComplete: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENT_COMPLETE,
+  settlementCancel: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENT_CANCEL,
 } as const satisfies Record<string, string | undefined>;
 
 export type EndpointName = keyof typeof ENDPOINT_ENV;

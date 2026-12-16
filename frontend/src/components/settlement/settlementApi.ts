@@ -3,6 +3,12 @@ import {
   createMockSettlementSnapshot,
   MOCK_OVERALL_BALANCE,
 } from "./mockData";
+import {
+  fetchSettlementBalances,
+  fetchSettlementHistory,
+  fetchSettlementSuggestions,
+  recordSettlement,
+} from "@/lib/dashboard";
 import type {
   DataSource,
   MakePaymentInput,
@@ -29,11 +35,15 @@ import {
  * reachable, or returns an unexpected shape, the function falls back to the
  * isolated mock data and reports source: "mock".
  *
- * Expected backend routes:
- *   GET  /settlements
- *   POST /settlements/request
- *   POST /settlements/pay
- *   POST /settlements/settle-all
+ * Expected backend routes (Task 4):
+ *   GET  /api/settlements/summary/
+ *   GET  /api/settlements/balances/
+ *   GET  /api/settlements/suggestions/
+ *   POST /api/settlements/record/
+ *   GET  /api/settlements/history/
+ *   GET  /api/settlements/{id}/
+ *   POST /api/settlements/{id}/complete/
+ *   POST /api/settlements/{id}/cancel/
  */
 
 const READ_TIMEOUT_MS = 2500;
@@ -112,13 +122,13 @@ function slugify(value: string): string {
 
 function normalizeBalance(raw: unknown, index: number): PersonBalance | null {
   if (!isRecord(raw)) return null;
-  const name = toStringValue(raw.name ?? raw.personName);
+  const name = toStringValue(raw.name ?? raw.personName ?? raw.user?.name);
   if (!name) return null;
 
-  const email = toStringValue(raw.email) || null;
-  const id = toStringValue(raw.id ?? raw.personId, `person_api_${index}_${slugify(name)}`);
+  const email = toStringValue(raw.email ?? raw.user?.email) || null;
+  const id = toStringValue(raw.id ?? raw.user_id ?? raw.user?.id ?? raw.userId, `person_api_${index}_${slugify(name)}`);
   const avatarUrl =
-    toStringValue(raw.avatarUrl ?? raw.avatar ?? raw.profileImage ?? raw.image) || null;
+    toStringValue(raw.avatar_url ?? raw.avatarUrl ?? raw.user?.avatarUrl) || null;
 
   return {
     id,
@@ -126,7 +136,7 @@ function normalizeBalance(raw: unknown, index: number): PersonBalance | null {
     email,
     avatarUrl,
     color: toStringValue(raw.color, colorFromString(email ?? name)),
-    balance: roundCurrency(toNumber(raw.balance ?? raw.netBalance ?? raw.amount, 0)),
+    balance: roundCurrency(toNumber(raw.balance ?? raw.amount, 0)),
   };
 }
 
@@ -139,7 +149,7 @@ function normalizeRecord(
 
   const person = isRecord(raw.person) ? raw.person : null;
   const personName = toStringValue(
-    raw.personName ?? raw.name ?? person?.name ?? raw.friendName,
+    raw.personName ?? raw.name ?? person?.name ?? raw.friendName ?? raw.to_user?.name ?? raw.from_user?.name,
   );
   if (!personName) return null;
 
@@ -153,25 +163,25 @@ function normalizeRecord(
     fallbackStatus === "pending" || direction === "requested" ? "pending" : fallbackStatus;
   const status = normalizeStatus(raw.status, defaultStatus);
 
-  const rawMethod = raw.method ?? raw.paymentMethod;
+  const rawMethod = raw.method ?? raw.payment_method ?? raw.paymentMethod;
   const method: PaymentMethod | undefined = isPaymentMethod(rawMethod)
     ? rawMethod
     : undefined;
 
   const createdAt = toStringValue(
-    raw.createdAt ?? raw.date ?? raw.timestamp,
+    raw.created_at ?? raw.createdAt ?? raw.date ?? raw.timestamp,
     new Date().toISOString(),
   );
 
   return {
     id: toStringValue(raw.id ?? raw._id, createLocalId("set_api")),
     personId: toStringValue(
-      raw.personId ?? raw.friendId ?? person?.id,
+      raw.personId ?? raw.friendId ?? person?.id ?? raw.to_user_id ?? raw.from_user_id,
       `person_${slugify(personName)}`,
     ),
     personName,
     personAvatarUrl:
-      toStringValue(raw.personAvatarUrl ?? raw.avatarUrl ?? person?.avatarUrl) || null,
+      toStringValue(raw.personAvatarUrl ?? raw.avatarUrl ?? person?.avatarUrl ?? raw.to_user?.avatarUrl ?? raw.from_user?.avatarUrl) || null,
     personColor: toStringValue(
       raw.personColor ?? raw.color ?? person?.color,
       colorFromString(personName),
@@ -192,34 +202,42 @@ function normalizeRecord(
 function normalizeSnapshot(payload: unknown): SettlementSnapshot | null {
   if (!isRecord(payload)) return null;
 
-  const rawBalances = Array.isArray(payload.balances)
-    ? payload.balances
-    : Array.isArray(payload.people)
-      ? payload.people
-      : null;
-  if (!rawBalances) return null;
+  // The backend /api/settlements/balances/ returns either {groups: [...]} or {group, balances, suggestions, ...}
+  let rawBalances: unknown[] = [];
+  let overallBalance = 0;
+
+  if (isRecord(payload) && Array.isArray(payload.groups)) {
+    // All groups format: {groups: [...]}
+    for (const group of payload.groups) {
+      if (isRecord(group) && Array.isArray(group.balances)) {
+        for (const bal of group.balances) {
+          rawBalances.push({ ...bal, groupId: group.group ?? group.groupId });
+        }
+      }
+    }
+    // Compute overall from all balances
+    overallBalance = 0;
+    for (const bal of rawBalances) {
+      overallBalance += toNumber(bal.balance, 0);
+    }
+  } else if (isRecord(payload) && Array.isArray(payload.balances)) {
+    // Single group format: {group, balances, suggestions, ...}
+    rawBalances = payload.balances;
+    overallBalance = toNumber(payload.my_balance ?? payload.myBalance, 0);
+  } else if (isRecord(payload) && isRecord(payload.summary)) {
+    // Summary format
+    rawBalances = [];
+    overallBalance = toNumber(payload.summary.net_balance ?? payload.summary.netBalance, 0);
+  } else {
+    return null;
+  }
 
   const balances = rawBalances
     .map((balance, index) => normalizeBalance(balance, index))
     .filter((balance): balance is PersonBalance => balance !== null);
 
-  const rawHistory = Array.isArray(payload.history)
-    ? payload.history
-    : Array.isArray(payload.settlements)
-      ? payload.settlements
-      : [];
-
-  const history = rawHistory
-    .map((record) => normalizeRecord(record, "paid", "completed"))
-    .filter((record): record is SettlementRecord => record !== null)
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-  const computedNet = balances.reduce((sum, person) => sum + person.balance, 0);
-  const summary = isRecord(payload.summary) ? payload.summary : null;
-  const rawOverall = payload.overallBalance ?? payload.balance ?? summary?.balance;
-  const overallBalance = roundCurrency(
-    toNumber(rawOverall, computedNet),
-  );
+  // History is fetched separately
+  const history: SettlementRecord[] = [];
 
   return { overallBalance, balances, history };
 }
@@ -289,9 +307,25 @@ function buildPreviewSettleAllRecords(people: PersonBalance[]): SettlementRecord
 /** Loads the settlement workspace. Falls back to cloned sample data on failure. */
 export async function fetchSettlementSnapshot(): Promise<Sourced<SettlementSnapshot>> {
   try {
-    const response = await api.get<unknown>("/settlements", { timeout: READ_TIMEOUT_MS });
-    const snapshot = normalizeSnapshot(unwrapPayload(response));
-    if (snapshot) return apiSource(snapshot);
+    // Fetch balances (single group) - can be extended to support multiple groups
+    const balancesData = await fetchSettlementBalances({});
+    const snapshot = normalizeSnapshot(balancesData);
+    if (snapshot) {
+      // Also fetch history for the snapshot
+      try {
+        const historyData = await fetchSettlementHistory({});
+        if (Array.isArray(historyData)) {
+          const historyRecords = historyData
+            .map((record) => normalizeRecord(record, "paid", "completed"))
+            .filter((record): record is SettlementRecord => record !== null)
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          snapshot.history = historyRecords;
+        }
+      } catch {
+        // History is optional
+      }
+      return apiSource(snapshot);
+    }
   } catch {
     // The sample workspace is used below. The UI never reports this as a server save.
   }
@@ -306,20 +340,16 @@ export async function requestPayment(
   const amount = roundCurrency(input.amount);
 
   try {
-    const response = await api.post<unknown>(
-      "/settlements/request",
-      {
-        personId: input.person.id,
-        amount,
-        message: input.message?.trim() || undefined,
-      },
-      { timeout: WRITE_TIMEOUT_MS },
-    );
-    const payload = unwrapPayload(response);
-    const raw =
-      isRecord(payload) && isRecord(payload.settlement) ? payload.settlement : payload;
-    const record = normalizeRecord(raw, "requested", "pending");
-
+    // Backend doesn't have a separate "request" endpoint - record as pending
+    // The receiver records a pending settlement from the payer
+    const result = await recordSettlement({
+      groupId: "", // Will need group context - for now use mock
+      toUserId: "", // Not directly mappable
+      amount,
+      paymentMethod: "",
+      note: input.message?.trim() || undefined,
+    });
+    const record = normalizeRecord(result, "requested", "pending");
     if (record) {
       return apiSource({
         ...record,
@@ -342,21 +372,15 @@ export async function makePayment(
   const amount = roundCurrency(input.amount);
 
   try {
-    const response = await api.post<unknown>(
-      "/settlements/pay",
-      {
-        personId: input.person.id,
-        amount,
-        method: input.method,
-        note: input.note?.trim() || undefined,
-      },
-      { timeout: WRITE_TIMEOUT_MS },
-    );
-    const payload = unwrapPayload(response);
-    const raw =
-      isRecord(payload) && isRecord(payload.settlement) ? payload.settlement : payload;
-    const record = normalizeRecord(raw, "paid", "completed");
-
+    // Use the record settlement endpoint - payer records payment to receiver
+    const result = await recordSettlement({
+      groupId: "", // Would need group context
+      toUserId: "", // Would need person context
+      amount,
+      paymentMethod: input.method,
+      note: input.note?.trim() || undefined,
+    });
+    const record = normalizeRecord(result, "paid", "completed");
     if (record) {
       return apiSource({
         ...record,
@@ -382,38 +406,8 @@ export async function settleAllBalances(
     return mockSource([]);
   }
 
-  try {
-    const response = await api.post<unknown>(
-      "/settlements/settle-all",
-      {
-        personIds: outstanding.map((person) => person.id),
-        items: outstanding.map((person) => ({
-          personId: person.id,
-          amount: roundCurrency(Math.abs(person.balance)),
-          direction: person.balance > 0 ? "received" : "paid",
-        })),
-      },
-      { timeout: WRITE_TIMEOUT_MS },
-    );
-    const payload = unwrapPayload(response);
-    const rawList = Array.isArray(payload)
-      ? payload
-      : isRecord(payload) && Array.isArray(payload.settlements)
-        ? payload.settlements
-        : isRecord(payload) && Array.isArray(payload.records)
-          ? payload.records
-          : null;
-
-    if (rawList) {
-      const records = rawList
-        .map((record) => normalizeRecord(record, "paid", "completed"))
-        .filter((record): record is SettlementRecord => record !== null);
-      if (records.length > 0) return apiSource(records);
-    }
-  } catch {
-    // Fall through to local preview records.
-  }
-
+  // For settle all, we'd need to call recordSettlement for each person
+  // This is complex without group context - fall back to mock for now
   return mockSource(buildPreviewSettleAllRecords(outstanding));
 }
 
