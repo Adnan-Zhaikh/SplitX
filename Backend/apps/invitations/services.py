@@ -15,11 +15,13 @@ Highlights
 
 import base64
 import io
+import logging
 from datetime import timedelta
 from urllib.parse import quote
 
 import qrcode
 from django.conf import settings
+from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
@@ -29,6 +31,8 @@ from apps.groups.models import Group, GroupMember
 from apps.groups.services import AlreadyGroupMember, require_group_admin
 
 from .models import Invitation, generate_invitation_token
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +141,49 @@ def _expiry_from_now():
     return timezone.now() + timedelta(hours=hours)
 
 
+def send_invitation_email(invitation, *, invite_url=None):
+    """Best-effort email delivery of a manual invitation.
+
+    Emails are only sent when ``INVITATION_EMAIL_ENABLED`` is true (so local
+    development and tests never require an SMTP server).  The invitation link
+    is always returned by the API regardless of whether the email was sent.
+    Returns ``True`` when Django's mail backend accepted the message.
+    """
+    if not getattr(settings, "INVITATION_EMAIL_ENABLED", False):
+        return False
+    if (
+        invitation.invitation_type != Invitation.InvitationType.MANUAL
+        or not invitation.email
+    ):
+        return False
+
+    invite_url = invite_url or build_invite_url(invitation.token)
+    group_name = invitation.group.name
+    inviter = invitation.invited_by
+    inviter_name = inviter.full_name or inviter.username
+    subject = f"{inviter_name} invited you to join {group_name} on SplitX"
+    message = (
+        f"Hi,\n\n"
+        f"{inviter_name} invited you to join the group \"{group_name}\" on SplitX.\n\n"
+        f"Open this link to accept the invitation:\n{invite_url}\n\n"
+        f"If you do not have a SplitX account yet, register with this email "
+        f"address first and then open the link again.\n\n"
+        f"If you were not expecting this invitation you can ignore this email.\n"
+    )
+    try:
+        sent = send_mail(
+            subject,
+            message,
+            getattr(settings, "DEFAULT_FROM_EMAIL", None) or None,
+            [invitation.email],
+            fail_silently=True,
+        )
+        return bool(sent)
+    except Exception:  # pragma: no cover - defensive, mail must never break the API
+        logger.exception("Failed to send invitation email for invitation %s", invitation.pk)
+        return False
+
+
 def _new_unique_token() -> str:
     """Generate a token that is not already present (DB unique constraint is final guard)."""
     for _ in range(5):
@@ -184,9 +231,9 @@ def create_invitation(*, group, invited_by, invitation_type, email=None):
 
 def _get_invitation_by_token(token, *, for_update=False):
     if for_update:
-        queryset = Invitation.objects.select_for_update().select_related(
-            "group", "invited_by"
-        )
+        # Lock only the invitation row itself (no joined tables) so concurrent
+        # accepts on other invitations of the same group do not block.
+        queryset = Invitation.objects.select_for_update()
     else:
         queryset = Invitation.objects.select_related(
             "group", "group__created_by", "invited_by"
@@ -319,11 +366,7 @@ def cancel_invitation(*, user, invitation_id):
     """
     with transaction.atomic():
         try:
-            invitation = (
-                Invitation.objects.select_for_update()
-                .select_related("group", "invited_by")
-                .get(pk=invitation_id)
-            )
+            invitation = Invitation.objects.select_for_update().get(pk=invitation_id)
         except Invitation.DoesNotExist:
             raise InvitationNotFound() from None
 

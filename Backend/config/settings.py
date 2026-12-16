@@ -316,6 +316,9 @@ FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/"
 INVITE_LINK_PATH = env("INVITE_LINK_PATH", "/invite/")
 # Lifetime (in hours) of newly created group invitations; default 7 days.
 INVITATION_EXPIRY_HOURS = env_int("INVITATION_EXPIRY_HOURS", 168)
+# Send manual invitations by email when True. Off by default so local setups do
+# not need an SMTP server; the API always returns the invitation link.
+INVITATION_EMAIL_ENABLED = env_bool("INVITATION_EMAIL_ENABLED", False)
 
 # ---------------------------------------------------------------------------
 # Internationalization

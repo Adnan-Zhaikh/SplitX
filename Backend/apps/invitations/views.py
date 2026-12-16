@@ -63,6 +63,9 @@ class InvitationViewSet(ModelViewSet):
             invitation_type=serializer.validated_data["invitation_type"],
             email=serializer.validated_data.get("email"),
         )
+        # Manual invitations are emailed when INVITATION_EMAIL_ENABLED is on;
+        # the link/QR data is returned in the response either way.
+        services.send_invitation_email(invitation)
         return Response(
             InvitationAdminSerializer(invitation, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
