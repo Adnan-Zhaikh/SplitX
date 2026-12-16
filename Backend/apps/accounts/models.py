@@ -192,6 +192,11 @@ class UserSettings(models.Model):
         default=Language.EN,
     )
     timezone = models.CharField(max_length=64, default="UTC")
+    # Privacy / security preferences.  ``two_factor_enabled`` records the user's
+    # preference; enabling real 2FA enforcement requires an additional factor
+    # setup step outside this preference flag.
+    profile_visible_to_group_members = models.BooleanField(default=True)
+    two_factor_enabled = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

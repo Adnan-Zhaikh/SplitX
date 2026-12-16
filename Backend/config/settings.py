@@ -101,6 +101,7 @@ INSTALLED_APPS = [
     "apps.expenses.apps.ExpensesConfig",
     "apps.receipts.apps.ReceiptsConfig",
     "apps.settlements.apps.SettlementsConfig",
+    "apps.dashboard.apps.DashboardConfig",
 ]
 
 MIDDLEWARE = [

@@ -24,6 +24,7 @@ from .serializers import (
     ChangePasswordSerializer,
     LoginSerializer,
     LogoutSerializer,
+    ProfileSerializer,
     ProfileUpdateSerializer,
     RegisterSerializer,
     UserSerializer,
@@ -101,7 +102,7 @@ class UserViewSet(ModelViewSet):
             "register": RegisterSerializer,
             "login": LoginSerializer,
             "logout": LogoutSerializer,
-            "profile": UserSerializer,
+            "profile": ProfileSerializer,
             "change_password": ChangePasswordSerializer,
             "user_settings": UserSettingsSerializer,
         }
@@ -191,7 +192,7 @@ class UserViewSet(ModelViewSet):
         self.check_object_permissions(request, user)
 
         if request.method == "GET":
-            return Response(UserSerializer(user, context={"request": request}).data)
+            return Response(ProfileSerializer(user, context={"request": request}).data)
 
         serializer = ProfileUpdateSerializer(
             user,
@@ -201,7 +202,7 @@ class UserViewSet(ModelViewSet):
         )
         serializer.is_valid(raise_exception=True)
         user = services.update_profile(user, serializer.validated_data)
-        return Response(UserSerializer(user, context={"request": request}).data)
+        return Response(ProfileSerializer(user, context={"request": request}).data)
 
     # ------------------------------------------------------------------
     # Password change

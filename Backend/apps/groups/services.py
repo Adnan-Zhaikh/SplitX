@@ -140,6 +140,24 @@ def update_group(group, validated_data):
 
     old_image_name = group.group_image.name if group.group_image else None
 
+    new_currency = data.get("currency")
+    if new_currency and new_currency != group.currency:
+        # Expenses and settlements are denominated in the group currency, so
+        # changing it once financial records exist would corrupt balances.
+        has_expenses = group.expenses.exists()
+        has_settlements = group.settlements.exists()
+        if has_expenses or has_settlements:
+            from rest_framework.exceptions import ValidationError
+
+            raise ValidationError(
+                {
+                    "currency": [
+                        "The group currency cannot be changed once the group has "
+                        "expenses or settlements."
+                    ]
+                }
+            )
+
     for field in ("name", "description", "currency"):
         if field in data:
             setattr(group, field, data[field] or "")

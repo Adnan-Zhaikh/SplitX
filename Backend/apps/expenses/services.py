@@ -512,6 +512,12 @@ def create_expense(*, user, data) -> Expense:
             receipt=receipt,
         )
         _create_split_rows(expense, calculated, split_type)
+        # A new expense must not leave completed settlement payments
+        # over-settled (e.g. a member who already received money becoming a
+        # debtor again).  Raises SettlementConflict (409) and rolls back.
+        from apps.settlements.services import ensure_settlements_consistent
+
+        ensure_settlements_consistent(group)
     return expense
 
 
@@ -618,6 +624,11 @@ def update_expense(*, expense, data, user) -> Expense:
         if calculated is not None:
             locked.splits.all().delete()
             _create_split_rows(locked, calculated, new_type)
+        # Editing an expense recalculates balances live; reject changes that
+        # would contradict completed settlements (rolls back the transaction).
+        from apps.settlements.services import ensure_settlements_consistent
+
+        ensure_settlements_consistent(group)
     return locked
 
 
@@ -632,4 +643,9 @@ def delete_expense(*, expense, user) -> None:
         membership = _validate_expense_group_membership(locked.group, user)
         if not can_modify_expense(locked, user, membership=membership):
             raise ExpenseEditForbidden()
+        group = locked.group
         locked.delete()
+        # Deleting an expense must not contradict completed settlements.
+        from apps.settlements.services import ensure_settlements_consistent
+
+        ensure_settlements_consistent(group)

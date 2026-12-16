@@ -370,6 +370,8 @@ class UserSettingsSerializer(AliasInputMixin, serializers.ModelSerializer):
         "emailNotifications": "email_notifications",
         "pushNotifications": "push_notifications",
         "settlementReminders": "settlement_reminders",
+        "profileVisibleToGroupMembers": "profile_visible_to_group_members",
+        "twoFactorEnabled": "two_factor_enabled",
     }
 
     currency = serializers.ChoiceField(
@@ -386,6 +388,8 @@ class UserSettingsSerializer(AliasInputMixin, serializers.ModelSerializer):
     email_notifications = serializers.BooleanField(required=False)
     push_notifications = serializers.BooleanField(required=False)
     settlement_reminders = serializers.BooleanField(required=False)
+    profile_visible_to_group_members = serializers.BooleanField(required=False)
+    two_factor_enabled = serializers.BooleanField(required=False)
 
     # Read-only camelCase mirrors for the frontend UserSettings type.
     emailNotifications = serializers.BooleanField(
@@ -393,6 +397,15 @@ class UserSettingsSerializer(AliasInputMixin, serializers.ModelSerializer):
     )
     pushNotifications = serializers.BooleanField(
         source="push_notifications", read_only=True
+    )
+    settlementReminders = serializers.BooleanField(
+        source="settlement_reminders", read_only=True
+    )
+    profileVisibleToGroupMembers = serializers.BooleanField(
+        source="profile_visible_to_group_members", read_only=True
+    )
+    twoFactorEnabled = serializers.BooleanField(
+        source="two_factor_enabled", read_only=True
     )
 
     class Meta:
@@ -404,8 +417,13 @@ class UserSettingsSerializer(AliasInputMixin, serializers.ModelSerializer):
             "settlement_reminders",
             "language",
             "timezone",
+            "profile_visible_to_group_members",
+            "two_factor_enabled",
             "emailNotifications",
             "pushNotifications",
+            "settlementReminders",
+            "profileVisibleToGroupMembers",
+            "twoFactorEnabled",
             "updated_at",
         )
         read_only_fields = ("updated_at",)
@@ -419,3 +437,53 @@ class UserSettingsSerializer(AliasInputMixin, serializers.ModelSerializer):
         if isinstance(timezone_value, str):
             data["timezone"] = timezone_value.strip()
         return data
+
+
+class ProfileSerializer(UserSerializer):
+    """Profile response: account details plus preferences and security settings.
+
+    Extends ``UserSerializer`` so all existing profile fields stay unchanged
+    while currency/notification preferences (``settings``) and security/privacy
+    flags (``security``) are available from the same endpoint.
+    """
+
+    settings = serializers.SerializerMethodField()
+    security = serializers.SerializerMethodField()
+
+    class Meta(UserSerializer.Meta):
+        fields = UserSerializer.Meta.fields + ("settings", "security")
+        read_only_fields = fields
+
+    def get_settings(self, obj):
+        user_settings = services.get_user_settings(obj)
+        return {
+            "currency": user_settings.currency,
+            "email_notifications": user_settings.email_notifications,
+            "push_notifications": user_settings.push_notifications,
+            "settlement_reminders": user_settings.settlement_reminders,
+            "language": user_settings.language,
+            "timezone": user_settings.timezone,
+            "profile_visible_to_group_members": user_settings.profile_visible_to_group_members,
+            "two_factor_enabled": user_settings.two_factor_enabled,
+            "emailNotifications": user_settings.email_notifications,
+            "pushNotifications": user_settings.push_notifications,
+            "settlementReminders": user_settings.settlement_reminders,
+            "profileVisibleToGroupMembers": user_settings.profile_visible_to_group_members,
+            "twoFactorEnabled": user_settings.two_factor_enabled,
+        }
+
+    def get_security(self, obj):
+        user_settings = services.get_user_settings(obj)
+        last_login = obj.last_login.isoformat() if obj.last_login else None
+        return {
+            "two_factor_enabled": user_settings.two_factor_enabled,
+            "twoFactorEnabled": user_settings.two_factor_enabled,
+            "profile_visible_to_group_members": user_settings.profile_visible_to_group_members,
+            "profileVisibleToGroupMembers": user_settings.profile_visible_to_group_members,
+            "has_usable_password": obj.has_usable_password(),
+            "hasUsablePassword": obj.has_usable_password(),
+            "last_login": last_login,
+            "lastLogin": last_login,
+            "password_change_endpoint": "/api/auth/change-password/",
+            "passwordChangeEndpoint": "/api/auth/change-password/",
+        }
