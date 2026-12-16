@@ -321,6 +321,24 @@ INVITATION_EXPIRY_HOURS = env_int("INVITATION_EXPIRY_HOURS", 168)
 INVITATION_EMAIL_ENABLED = env_bool("INVITATION_EMAIL_ENABLED", False)
 
 # ---------------------------------------------------------------------------
+# Expenses and receipts (Tesseract OCR)
+# ---------------------------------------------------------------------------
+
+# Maximum receipt image size in bytes (10 MB by default).
+MAX_RECEIPT_IMAGE_SIZE = env_int("MAX_RECEIPT_IMAGE_SIZE", 10 * 1024 * 1024)
+# Explicit path to the Tesseract executable. Needed on Windows when
+# tesseract.exe is not on PATH, e.g. C:\Program Files\Tesseract-OCR\tesseract.exe
+TESSERACT_CMD = env("TESSERACT_CMD", "")
+# Installed Tesseract language pack(s), e.g. "eng" or "eng+deu".
+RECEIPT_OCR_LANGUAGE = env("RECEIPT_OCR_LANGUAGE", "eng")
+# Extra Tesseract configuration passed to pytesseract (--psm 6 suits receipts).
+RECEIPT_OCR_CONFIG = env("RECEIPT_OCR_CONFIG", "--psm 6")
+# Timeout in seconds for one Tesseract run (0 disables the timeout).
+RECEIPT_OCR_TIMEOUT = env_int("RECEIPT_OCR_TIMEOUT", 30)
+# Ambiguous numeric dates like 05/06/2026: True = DD/MM/YYYY, False = MM/DD/YYYY.
+RECEIPT_DATE_DAYFIRST = env_bool("RECEIPT_DATE_DAYFIRST", True)
+
+# ---------------------------------------------------------------------------
 # Internationalization
 # ---------------------------------------------------------------------------
 
