@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  /* Brand: emerald */
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-500: #10b981;
+  --color-brand-600: #059669;
+  --color-brand-700: #047857;
+
+  /* Navy */
+  --color-navy-900: #0f1d40;
+  --color-navy-800: #1b2c5c;
+  --color-navy-700: #2a3d74;
+
+  /* Soft pastel accents for cards and tags */
+  --color-pastel-mint: #e7f8f1;
+  --color-pastel-lavender: #f1edff;
+  --color-pastel-peach: #fff0e6;
+  --color-pastel-sky: #e8f3ff;
+
+  --shadow-card: 0 1px 2px rgb(15 29 64 / 0.04), 0 6px 20px rgb(15 29 64 / 0.07);
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background-color: #fff;
+    color: var(--color-navy-900);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+
+  input:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgb(5 150 105 / 0.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
