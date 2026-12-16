@@ -16,6 +16,9 @@ django-cors-headers>=4.7,<5.0
 # Environment Variables
 python-dotenv>=1.1,<2.0
 
+# IANA Timezone Database (required by zoneinfo on Windows)
+tzdata>=2024.1
+
 # Image Processing
 Pillow>=11.0,<13.0
 
@@ -36,3 +39,5 @@ gunicorn>=23.0,<24.0
 
 # Static Files Management
 whitenoise>=6.9,<7.0
+
+dj-database-url>=2.3,<3.0
