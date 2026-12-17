@@ -1,19 +1,28 @@
-"use client";
+import type { Metadata } from "next";
+import CallToAction from "@/components/landing/CallToAction";
+import Features from "@/components/landing/Features";
+import Footer from "@/components/landing/Footer";
+import Hero from "@/components/landing/Hero";
+import HowItWorks from "@/components/landing/HowItWorks";
+import LandingNav from "@/components/landing/LandingNav";
 
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import Loader from "@/components/common/Loader";
-import { useAuth } from "@/hooks/useAuth";
+export const metadata: Metadata = {
+  title: { absolute: "SplitX · Split group expenses without the awkward math" },
+  description: "Scan receipts, split bills with friends and settle up. SplitX keeps group expenses fair and simple.",
+};
 
-/** Entry point: sends people to the dashboard or the login page. */
+/** Public landing page. Signed-in visitors see an "Open dashboard" link instead of the sign-up buttons. */
 export default function HomePage() {
-  const { isAuthenticated, isLoading } = useAuth();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (isLoading) return;
-    router.replace(isAuthenticated ? "/dashboard" : "/login");
-  }, [isAuthenticated, isLoading, router]);
-
-  return <Loader fullScreen label="Opening SplitX" />;
+  return (
+    <>
+      <LandingNav />
+      <main>
+        <Hero />
+        <Features />
+        <HowItWorks />
+        <CallToAction />
+      </main>
+      <Footer />
+    </>
+  );
 }
