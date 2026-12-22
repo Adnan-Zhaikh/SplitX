@@ -7,10 +7,12 @@ import {
   CloudOff,
   Mail,
   Moon,
+  Eye,
+  HandCoins,
   SlidersHorizontal,
-  Volume2,
   type LucideIcon,
 } from "lucide-react";
+import { CURRENCIES } from "@/lib/format";
 import Loader from "@/components/common/Loader";
 import type {
   PreferencesSyncState,
@@ -119,7 +121,7 @@ function SyncBadge({ syncState }: { syncState: PreferencesSyncState }) {
         className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700"
       >
         <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-        Saved locally · sync failed
+        Couldn&apos;t sync with your account
       </span>
     );
   }
@@ -140,7 +142,10 @@ export function Settings({
   onChange,
   className,
 }: SettingsProps) {
-  const update = (key: keyof UserPreferences, value: boolean) => {
+  const update = (
+    key: "darkMode" | "emailNotifications" | "inAppNotifications" | "settlementReminders" | "profileVisible",
+    value: boolean,
+  ) => {
     void onChange({ ...preferences, [key]: value });
   };
 
@@ -156,7 +161,7 @@ export function Settings({
               Preferences &amp; Notifications
             </h2>
             <p className="mt-1 text-sm text-[var(--profile-muted)]">
-              Choose how SplitX looks, sounds and keeps you updated.
+              Choose how SplitX looks and keeps you updated.
             </p>
           </div>
         </div>
@@ -174,7 +179,7 @@ export function Settings({
           <div>
             <h3 className="text-base font-bold text-[var(--profile-text)]">Preferences</h3>
             <p className="mt-0.5 text-sm text-[var(--profile-muted)]">
-              Control how SplitX looks and sounds for you.
+              Control how SplitX looks for you and which currency it uses.
             </p>
           </div>
         </div>
@@ -188,14 +193,28 @@ export function Settings({
             checked={preferences.darkMode}
             onChange={(value) => update("darkMode", value)}
           />
-          <SettingToggle
-            id="setting-sound-effects"
-            title="Sound effects"
-            description="Play a soft sound for payment and request updates."
-            icon={Volume2}
-            checked={preferences.soundEffects}
-            onChange={(value) => update("soundEffects", value)}
-          />
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--profile-border)] bg-[var(--profile-surface-soft)] p-4">
+            <div className="min-w-0">
+              <label htmlFor="setting-currency" className="text-sm font-semibold text-[var(--profile-text)]">
+                Preferred currency
+              </label>
+              <p className="mt-0.5 text-xs leading-5 text-[var(--profile-muted)]">
+                Used for your dashboard and settlement totals.
+              </p>
+            </div>
+            <select
+              id="setting-currency"
+              value={preferences.currency}
+              onChange={(event) => void onChange({ ...preferences, currency: event.target.value })}
+              className="h-10 max-w-[11rem] rounded-xl border border-[var(--profile-border)] bg-[var(--profile-surface)] px-2 text-sm text-[var(--profile-text)]"
+            >
+              {CURRENCIES.map((item) => (
+                <option key={item.code} value={item.code}>
+                  {item.code}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </section>
 
@@ -232,12 +251,28 @@ export function Settings({
             checked={preferences.inAppNotifications}
             onChange={(value) => update("inAppNotifications", value)}
           />
+          <SettingToggle
+            id="setting-settlement-reminders"
+            title="Settlement reminders"
+            description="Get reminded about balances that haven't been settled."
+            icon={HandCoins}
+            checked={preferences.settlementReminders}
+            onChange={(value) => update("settlementReminders", value)}
+          />
+          <SettingToggle
+            id="setting-profile-visible"
+            title="Visible to group members"
+            description="Let people in your groups see your profile details."
+            icon={Eye}
+            checked={preferences.profileVisible}
+            onChange={(value) => update("profileVisible", value)}
+          />
         </div>
       </section>
 
       <p className="rounded-2xl border border-[var(--profile-border)] bg-[var(--profile-surface)] px-4 py-3.5 text-xs leading-5 text-[var(--profile-muted)]">
-        Preferences are saved on this device first. They are marked as synced only
-        after the backend confirms the change.
+        Dark mode is saved on this device. Everything else is saved to your account,
+        and a setting is only shown as changed once the server has accepted it.
       </p>
     </div>
   );

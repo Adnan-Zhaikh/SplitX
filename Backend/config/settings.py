@@ -28,10 +28,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 
-CORS_ALLOWED_ORIGINS = [
-    "https://split-x-six.vercel.app",
-]
-
 def env(name: str, default=None):
     value = os.environ.get(name)
 
@@ -100,18 +96,12 @@ ALLOWED_HOSTS = env_list(
 # Render production hostname
 RENDER_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME")
 
-if RENDER_HOSTNAME:
+if RENDER_HOSTNAME and RENDER_HOSTNAME not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append(RENDER_HOSTNAME)
 
 # Explicit fallback for SplitX deployment
 if "splitx-w5yv.onrender.com" not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append("splitx-w5yv.onrender.com")
-
-# Automatically include Render hostname.
-RENDER_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME")
-
-if RENDER_HOSTNAME and RENDER_HOSTNAME not in ALLOWED_HOSTS:
-    ALLOWED_HOSTS.append(RENDER_HOSTNAME)
 
 
 # ============================================================
@@ -140,6 +130,7 @@ INSTALLED_APPS = [
     "apps.expenses.apps.ExpensesConfig",
     "apps.receipts.apps.ReceiptsConfig",
     "apps.settlements.apps.SettlementsConfig",
+    "apps.dashboard.apps.DashboardConfig",
 ]
 
 
@@ -379,11 +370,16 @@ JWT_COOKIE_SECURE = env_bool(
 # CORS CONFIGURATION
 # ============================================================
 
+# Origins that may call the API from a browser with credentials.  The Next.js
+# app normally proxies ``/api`` to this server (see frontend/next.config.ts),
+# in which case CORS is not involved at all; these entries only matter when the
+# browser talks to this server directly.
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
     (
         "http://localhost:3000,"
-        "http://127.0.0.1:3000"
+        "http://127.0.0.1:3000,"
+        "https://split-x-six.vercel.app"
     )
 )
 
@@ -426,7 +422,7 @@ SESSION_COOKIE_SECURE = not DEBUG
 
 FRONTEND_BASE_URL = env(
     "FRONTEND_BASE_URL",
-    "https://split-x-six.vercel.app"
+    "http://localhost:3000" if DEBUG else "https://split-x-six.vercel.app"
 ).rstrip("/")
 
 INVITE_LINK_PATH = env(
@@ -529,6 +525,12 @@ STORAGES = {
 MEDIA_URL = "/media/"
 
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Uploaded profile pictures, group images and receipts are served by Django
+# itself (see config/urls.py).  On hosts with an ephemeral disk (e.g. Render's
+# free tier) uploads disappear on redeploy; point ``STORAGES["default"]`` at
+# object storage for permanent files.
+SERVE_MEDIA = env_bool("DJANGO_SERVE_MEDIA", True)
 
 
 # ============================================================

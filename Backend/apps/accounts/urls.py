@@ -9,6 +9,7 @@ Endpoints (all trailing-slash):
     GET   /api/auth/profile/
     PATCH /api/auth/profile/
     POST  /api/auth/change-password/
+    POST  /api/auth/delete-account/
     GET   /api/auth/settings/
     PATCH /api/auth/settings/
 """
@@ -49,6 +50,11 @@ urlpatterns = [
         "auth/change-password/",
         UserViewSet.as_view({"post": "change_password"}),
         name="change-password",
+    ),
+    path(
+        "auth/delete-account/",
+        UserViewSet.as_view({"post": "delete_account"}),
+        name="delete-account",
     ),
     path(
         "auth/settings/",

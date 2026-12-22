@@ -35,6 +35,7 @@ REFRESH_URL = "/api/auth/token/refresh/"
 PROFILE_URL = "/api/auth/profile/"
 CHANGE_PASSWORD_URL = "/api/auth/change-password/"
 SETTINGS_URL = "/api/auth/settings/"
+DELETE_ACCOUNT_URL = "/api/auth/delete-account/"
 
 PASSWORD = "Str0ngPass!23"
 NEW_PASSWORD = "N3wStr0ng!Pass"
@@ -971,6 +972,109 @@ class CorsAndRoutingTests(AccountAPITestCase):
 # ---------------------------------------------------------------------------
 # Models / manager
 # ---------------------------------------------------------------------------
+
+
+class CsrfTokenInBodyTests(AccountAPITestCase):
+    """The CSRF token is also returned in the JSON body for cross-origin clients."""
+
+    def test_login_register_and_refresh_return_matching_csrf_token(self):
+        register = self.register()
+        self.assertEqual(register.status_code, status.HTTP_201_CREATED)
+        _, csrf = self.tokens_from_cookies(register)
+        self.assertEqual(register.data["csrf_token"], csrf)
+
+        login = self.login()
+        refresh_cookie, csrf = self.tokens_from_cookies(login)
+        self.assertEqual(login.data["csrf_token"], csrf)
+
+        refreshed = self.client.post(
+            REFRESH_URL, {}, format="json", HTTP_X_CSRF_TOKEN=login.data["csrf_token"]
+        )
+        self.assertEqual(refreshed.status_code, status.HTTP_200_OK, refreshed.data)
+        _, new_csrf = self.tokens_from_cookies(refreshed)
+        self.assertEqual(refreshed.data["csrf_token"], new_csrf)
+
+
+class DeleteAccountTests(AccountAPITestCase):
+    def setUp(self):
+        self.user = self.create_user()
+        self.access = self.login_and_get_access()
+        self.headers = self.bearer(self.access)
+
+    def _group_with(self, *members):
+        from apps.groups.models import Group, GroupMember
+
+        group = Group.objects.create(name="Trip", created_by=self.user)
+        GroupMember.objects.create(group=group, user=self.user, role="admin")
+        for member in members:
+            GroupMember.objects.create(group=group, user=member, role="member")
+        return group
+
+    def test_requires_authentication_and_correct_password(self):
+        self.assertEqual(
+            self.client.post(DELETE_ACCOUNT_URL, {"password": PASSWORD}, format="json").status_code,
+            status.HTTP_401_UNAUTHORIZED,
+        )
+        wrong = self.client.post(
+            DELETE_ACCOUNT_URL, {"password": "nope"}, format="json", **self.headers
+        )
+        self.assertEqual(wrong.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("password", wrong.data)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_account_is_anonymised_and_cannot_log_in_again(self):
+        response = self.client.post(
+            DELETE_ACCOUNT_URL, {"password": PASSWORD}, format="json", **self.headers
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertNotEqual(self.user.email, "alex@example.com")
+        self.assertEqual(self.user.full_name, "Deleted user")
+        self.assertFalse(self.user.has_usable_password())
+        self.assertEqual(self.login().status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_blocked_while_balance_is_outstanding(self):
+        from apps.expenses.services import create_expense
+
+        other = self.create_user(email="bo@example.com", full_name="Bo")
+        group = self._group_with(other)
+        create_expense(
+            user=other,
+            data={
+                "group": group,
+                "title": "Dinner",
+                "amount": "100.00",
+                "paid_by": other,
+                "split_type": "equal",
+                "splits": [{"user_id": self.user.id}, {"user_id": other.id}],
+            },
+        )
+        response = self.client.post(
+            DELETE_ACCOUNT_URL, {"password": PASSWORD}, format="json", **self.headers
+        )
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+
+    def test_admin_role_is_handed_over_and_solo_groups_are_deleted(self):
+        from apps.groups.models import Group, GroupMember
+
+        other = self.create_user(email="bo@example.com", full_name="Bo")
+        shared = self._group_with(other)
+        solo = self._group_with()
+        response = self.client.post(
+            DELETE_ACCOUNT_URL, {"password": PASSWORD}, format="json", **self.headers
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(
+            GroupMember.objects.get(group=shared, user=other).role, "admin"
+        )
+        self.assertFalse(
+            GroupMember.objects.get(group=shared, user=self.user).is_active
+        )
+        self.assertFalse(Group.objects.filter(pk=solo.pk).exists())
 
 
 class UserModelTests(TestCase):

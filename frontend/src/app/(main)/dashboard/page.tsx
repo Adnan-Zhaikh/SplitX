@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/components/common/Button";
 import Loader from "@/components/common/Loader";
+import AddExpense, { type AddExpenseInitial } from "@/components/dashboard/AddExpense";
 import CreateGroup from "@/components/dashboard/CreateGroup";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import GroupDetailsModal from "@/components/dashboard/GroupDetailsModal";
@@ -12,9 +13,8 @@ import QuickActions from "@/components/dashboard/QuickActions";
 import ReceiptScanner from "@/components/dashboard/ReceiptScanner";
 import RecentTransactions from "@/components/dashboard/RecentTransactions";
 import SummaryCards from "@/components/dashboard/SummaryCards";
-import type { DashboardData, DashboardGroup, Friend } from "@/components/dashboard/types";
+import type { DashboardData } from "@/components/dashboard/types";
 import { useAuth } from "@/hooks/useAuth";
-import type { UserSummary } from "@/types/auth";
 import { fetchDashboard } from "@/lib/dashboard";
 
 /** Only one modal is open at a time. */
@@ -22,40 +22,37 @@ type ModalState =
   | { kind: "none" }
   | { kind: "scanner" }
   | { kind: "create" }
+  | { kind: "expense"; initial: AddExpenseInitial | null }
   | { kind: "details"; groupId: string }
   | { kind: "invite"; groupId: string | null };
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const me = useMemo<UserSummary>(
-    () => ({ id: user?.id ?? "me", name: user?.name ?? "there", avatarUrl: user?.avatarUrl }),
-    [user?.id, user?.name, user?.avatarUrl],
-  );
-
   const [data, setData] = useState<DashboardData | null>(null);
-  const [groups, setGroups] = useState<DashboardGroup[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
   const [modal, setModal] = useState<ModalState>({ kind: "none" });
 
-  useEffect(() => {
-    let cancelled = false;
-    setData(null);
-    setLoadError(null);
-    fetchDashboard()
-      .then((result) => {
-        if (cancelled) return;
-        setData(result);
-        setGroups(result.groups);
-      })
-      .catch(() => {
-        if (!cancelled) setLoadError("Couldn't load your dashboard. Check your connection and try again.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [reloadKey]);
+  const hasData = useRef(false);
 
+  const load = useCallback(async () => {
+    try {
+      const result = await fetchDashboard();
+      hasData.current = true;
+      setData(result);
+      setLoadError(null);
+    } catch (error) {
+      // Keep showing the data we already have if a background refresh fails.
+      if (!hasData.current) {
+        setLoadError(error instanceof Error ? error.message : "Couldn't load your dashboard.");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const groups = useMemo(() => data?.groups ?? [], [data]);
   const closeModal = useCallback(() => setModal({ kind: "none" }), []);
 
   const openInvite = useCallback(
@@ -66,40 +63,25 @@ export default function DashboardPage() {
     [groups.length],
   );
 
-  function handleAddMembers(groupId: string, friends: Friend[]) {
-    const joinedAt = new Date().toISOString();
-    setGroups((current) =>
-      current.map((item) =>
-        item.group.id !== groupId
-          ? item
-          : {
-              ...item,
-              group: {
-                ...item.group,
-                members: [
-                  ...item.group.members,
-                  ...friends
-                    .filter((f) => !item.group.members.some((m) => m.id === f.id))
-                    .map((f) => ({ id: f.id, name: f.name, email: f.email, avatarUrl: f.avatarUrl, role: "member" as const, joinedAt })),
-                ],
-              },
-            },
-      ),
-    );
-  }
-
-  if (loadError) {
+  if (loadError && !data) {
     return (
       <div className="flex flex-col items-center gap-4 py-24 text-center">
         <p role="alert" className="text-slate-600">
           {loadError}
         </p>
-        <Button onClick={() => setReloadKey((n) => n + 1)}>Try again</Button>
+        <Button
+          onClick={() => {
+            setLoadError(null);
+            void load();
+          }}
+        >
+          Try again
+        </Button>
       </div>
     );
   }
 
-  if (!data) {
+  if (!data || !user) {
     return (
       <div className="flex justify-center py-24">
         <Loader size="lg" label="Loading your dashboard" />
@@ -111,7 +93,7 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-8">
-      <DashboardHeader name={me.name} avatarUrl={me.avatarUrl} />
+      <DashboardHeader name={user.name} avatarUrl={user.avatarUrl} />
       <SummaryCards summary={data.summary} />
 
       <div className="grid gap-8 xl:grid-cols-3">
@@ -124,26 +106,42 @@ export default function DashboardPage() {
           <RecentTransactions transactions={data.transactions} />
         </div>
         <QuickActions
+          onAddExpense={() => setModal({ kind: "expense", initial: null })}
           onScanReceipt={() => setModal({ kind: "scanner" })}
           onCreateGroup={() => setModal({ kind: "create" })}
           onInviteFriends={() => openInvite(null)}
         />
       </div>
 
-      <ReceiptScanner open={modal.kind === "scanner"} onClose={closeModal} />
+      <ReceiptScanner
+        open={modal.kind === "scanner"}
+        onClose={closeModal}
+        groups={groups}
+        onConfirmed={(initial) => setModal({ kind: "expense", initial })}
+      />
+      <AddExpense
+        open={modal.kind === "expense"}
+        onClose={closeModal}
+        groups={groups}
+        currentUserId={user.id}
+        initial={modal.kind === "expense" ? modal.initial : null}
+        onSaved={() => void load()}
+      />
       <CreateGroup
         open={modal.kind === "create"}
         onClose={closeModal}
-        onCreated={(item) => setGroups((current) => [item, ...current])}
+        onCreated={load}
         onInviteFriends={(groupId) => setModal({ kind: "invite", groupId })}
         friends={data.friends}
-        currentUser={me}
+        defaultCurrency={data.summary.currency}
       />
       <GroupDetailsModal
         item={detailsItem}
-        currentUserId={me.id}
+        currentUserId={user.id}
         onClose={closeModal}
         onInviteFriends={(groupId) => openInvite(groupId)}
+        onAddExpense={(groupId) => setModal({ kind: "expense", initial: { groupId } })}
+        onChanged={() => void load()}
       />
       <InviteFriends
         open={modal.kind === "invite"}
@@ -151,7 +149,7 @@ export default function DashboardPage() {
         groups={groups}
         initialGroupId={modal.kind === "invite" ? modal.groupId : null}
         friends={data.friends}
-        onAddMembers={handleAddMembers}
+        onMembersAdded={() => void load()}
       />
     </div>
   );

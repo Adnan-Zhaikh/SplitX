@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Lock, Mail } from "lucide-react";
 import Button from "@/components/common/Button";
 import Input from "@/components/common/Input";
 import { useAuth } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
 import { isValidEmail } from "@/lib/auth";
+import { getPostLoginRedirect } from "@/lib/redirect";
 
 type FieldErrors = Partial<Record<"email" | "password", string>>;
 
@@ -20,6 +21,11 @@ export default function LoginPage() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [registerHref, setRegisterHref] = useState("/register");
+  useEffect(() => {
+    // Carry ?next=... across between login and register.
+    setRegisterHref(`/register${window.location.search}`);
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,7 +40,7 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await login({ email: email.trim(), password });
-      router.replace("/dashboard");
+      router.replace(getPostLoginRedirect());
     } catch (error) {
       const apiError = error instanceof ApiError ? error : null;
       setErrors({
@@ -85,7 +91,7 @@ export default function LoginPage() {
 
       <p className="mt-8 text-center text-sm text-slate-500">
         New to SplitX?{" "}
-        <Link href="/register" className="font-semibold text-brand-700 hover:underline">
+        <Link href={registerHref} className="font-semibold text-brand-700 hover:underline">
           Create an account
         </Link>
       </p>

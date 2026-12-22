@@ -45,8 +45,20 @@ class GroupQuerySet(models.QuerySet):
 class Group(models.Model):
     """A shared expense group.  The creator automatically becomes an admin."""
 
+    class GroupType(models.TextChoices):
+        TRIP = "trip", "Trip"
+        HOME = "home", "Home"
+        FRIENDS = "friends", "Friends"
+        WORK = "work", "Work"
+        OTHER = "other", "Other"
+
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True, default="")
+    group_type = models.CharField(
+        max_length=10,
+        choices=GroupType.choices,
+        default=GroupType.OTHER,
+    )
     group_image = models.ImageField(
         upload_to="group_images/",
         blank=True,

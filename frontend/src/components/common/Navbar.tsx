@@ -5,6 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, ChevronDown, LogOut, Settings, ShieldCheck, UserRound } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { ENDPOINTS, get } from "@/lib/api";
+import { asArray } from "@/lib/normalize";
+import { normalizeSettlement } from "@/components/settlement/settlementApi";
+import { formatINR } from "@/components/settlement/utils";
+import type { SettlementRecord } from "@/components/settlement/types";
 import { BrandMark, NAV_ITEMS, isNavActive } from "./Sidebar";
 
 export interface NavbarProps {
@@ -35,6 +40,29 @@ export default function Navbar({ title }: NavbarProps) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [loggingOut, setLoggingOut] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<SettlementRecord[]>([]);
+  const [pendingLoaded, setPendingLoaded] = useState(false);
+  const userId = user?.id ?? "";
+
+  // Pending settlement requests are the app's notifications. Refetched on navigation and when the bell opens.
+  const loadPending = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const rows = await get<unknown>(`${ENDPOINTS.settlementsHistory}?status=pending`);
+      setPending(asArray(rows).map((row) => normalizeSettlement(row, userId)));
+    } catch {
+      /* keep the last known list */
+    } finally {
+      setPendingLoaded(true);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    void loadPending();
+  }, [loadPending, pathname]);
+
+  /** Requests waiting on this person to pay. */
+  const needsAction = pending.filter((record) => record.direction === "paid").length;
 
   const heading = title ?? NAV_ITEMS.find((item) => isNavActive(pathname, item.href))?.label ?? "SplitX";
   const closeMenus = useCallback(() => setOpenMenu(null), []);
@@ -79,20 +107,53 @@ export default function Navbar({ title }: NavbarProps) {
         <div className="relative">
           <button
             type="button"
-            onClick={() => setOpenMenu(openMenu === "notifications" ? null : "notifications")}
+            onClick={() => {
+              if (openMenu !== "notifications") void loadPending();
+              setOpenMenu(openMenu === "notifications" ? null : "notifications");
+            }}
             aria-label="Notifications"
             aria-haspopup="true"
             aria-expanded={openMenu === "notifications"}
             className="relative rounded-full p-2.5 text-slate-500 hover:bg-slate-100 hover:text-navy-900"
           >
             <Bell className="h-5 w-5" aria-hidden="true" />
+            {needsAction > 0 && (
+              <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+                {needsAction}
+              </span>
+            )}
           </button>
           {openMenu === "notifications" && (
-            <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200/70 bg-white p-5 shadow-card">
-              <p className="text-sm font-semibold text-navy-900">Notifications</p>
-              <p className="mt-2 text-sm text-slate-500">
-                You&apos;re all caught up. New expense and settlement activity will show up here.
-              </p>
+            <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-slate-200/70 bg-white p-2 shadow-card">
+              <p className="px-3 pb-2 pt-3 text-sm font-semibold text-navy-900">Notifications</p>
+              {!pendingLoaded ? (
+                <p className="px-3 pb-3 text-sm text-slate-500">Loading…</p>
+              ) : pending.length === 0 ? (
+                <p className="px-3 pb-3 text-sm text-slate-500">
+                  You&apos;re all caught up. Payment requests will show up here.
+                </p>
+              ) : (
+                <ul className="max-h-80 overflow-y-auto">
+                  {pending.map((record) => (
+                    <li key={record.id}>
+                      <Link
+                        href="/settlement"
+                        onClick={closeMenus}
+                        className="block rounded-xl px-3 py-2.5 hover:bg-slate-50"
+                      >
+                        <span className="block text-sm font-semibold text-navy-900">
+                          {record.direction === "paid"
+                            ? `${record.personName} is waiting for ${formatINR(record.amount, record.currency)}`
+                            : `Waiting for ${record.personName} to pay ${formatINR(record.amount, record.currency)}`}
+                        </span>
+                        <span className="block text-xs text-slate-500">
+                          {record.groupName} · {record.direction === "paid" ? "Needs your payment" : "Requested by you"}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </div>

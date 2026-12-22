@@ -115,6 +115,7 @@ def create_group(*, user, data):
         group = Group.objects.create(
             name=data["name"],
             description=data.get("description") or "",
+            group_type=data.get("group_type") or Group.GroupType.OTHER,
             currency=data.get("currency") or "USD",
             group_image=picture if picture else None,
             created_by=user,
@@ -158,7 +159,7 @@ def update_group(group, validated_data):
                 }
             )
 
-    for field in ("name", "description", "currency"):
+    for field in ("name", "description", "currency", "group_type"):
         if field in data:
             setattr(group, field, data[field] or "")
     if image_supplied and new_image is not None:

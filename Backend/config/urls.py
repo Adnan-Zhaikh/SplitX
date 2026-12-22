@@ -17,7 +17,8 @@ Included route groups:
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+from django.views.static import serve as serve_media
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -30,6 +31,15 @@ urlpatterns = [
     path("api/", include("apps.dashboard.urls")),
 ]
 
-# Serve uploaded media (profile pictures, receipts) during development.
+# Serve uploaded media (profile pictures, group images, receipts).  Without
+# this, every avatar/receipt URL the API returns would 404 in production.
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+elif getattr(settings, "SERVE_MEDIA", False):
+    urlpatterns += [
+        re_path(
+            rf"^{settings.MEDIA_URL.lstrip('/')}(?P<path>.*)$",
+            serve_media,
+            {"document_root": settings.MEDIA_ROOT},
+        ),
+    ]

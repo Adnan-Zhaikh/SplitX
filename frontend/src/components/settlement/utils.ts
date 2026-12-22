@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/format";
 import type {
   PaymentMethod,
   PaymentMethodOption,
@@ -9,32 +10,14 @@ export function cn(...classes: Array<string | false | null | undefined>): string
   return classes.filter(Boolean).join(" ");
 }
 
-const INR_ZERO_DECIMALS = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 0,
-});
-
-const INR_TWO_DECIMALS = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-export function formatINR(amount: number): string {
-  const safeAmount = Number.isFinite(amount) ? Math.abs(amount) : 0;
-  const rounded = Math.round(safeAmount * 100) / 100;
-  const formatter = Number.isInteger(rounded) ? INR_ZERO_DECIMALS : INR_TWO_DECIMALS;
-  return formatter.format(rounded).replace(/^₹\s?/, "₹");
+/** Money in the given currency (defaults to INR). Always positive: callers add their own sign. */
+export function formatINR(amount: number, currency = "INR"): string {
+  return formatMoney(Math.abs(amount), currency);
 }
 
-export function formatSignedINR(amount: number): string {
-  const safeAmount = Number.isFinite(amount) ? amount : 0;
-  const rounded = Math.round(safeAmount * 100) / 100;
-  if (rounded > 0) return `+${formatINR(rounded)}`;
-  if (rounded < 0) return `-${formatINR(rounded)}`;
-  return formatINR(0);
+export function formatSignedINR(amount: number, currency = "INR"): string {
+  const rounded = Math.round((Number.isFinite(amount) ? amount : 0) * 100) / 100;
+  return formatMoney(rounded, currency, { signed: true });
 }
 
 export function roundCurrency(amount: number): number {
@@ -92,6 +75,11 @@ export const PAYMENT_METHOD_OPTIONS: PaymentMethodOption[] = [
     label: "Wallet",
     description: "Paytm, Amazon Pay or another wallet",
   },
+  {
+    value: "cash",
+    label: "Cash",
+    description: "You handed over cash in person",
+  },
 ];
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -99,10 +87,11 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   card: "Debit / Credit Card",
   netbanking: "Net Banking",
   wallet: "Wallet",
+  cash: "Cash",
 };
 
 export function isPaymentMethod(value: unknown): value is PaymentMethod {
-  return value === "upi" || value === "card" || value === "netbanking" || value === "wallet";
+  return value === "upi" || value === "card" || value === "netbanking" || value === "wallet" || value === "cash";
 }
 
 export const SETTLEMENT_STATUS_META: Record<
@@ -119,26 +108,25 @@ export const SETTLEMENT_STATUS_META: Record<
     className: "bg-amber-50 text-amber-700 ring-amber-100",
     dotClassName: "bg-amber-500",
   },
-  preview: {
-    label: "Preview only",
-    className: "bg-sky-50 text-sky-700 ring-sky-100",
-    dotClassName: "bg-sky-500",
+  cancelled: {
+    label: "Cancelled",
+    className: "bg-slate-100 text-slate-600 ring-slate-200",
+    dotClassName: "bg-slate-400",
   },
 };
 
 export const DIRECTION_META: Record<SettlementDirection, { label: string; shortLabel: string }> = {
   paid: { label: "Payment sent", shortLabel: "You paid" },
   received: { label: "Payment received", shortLabel: "You received" },
-  requested: { label: "Payment request", shortLabel: "Requested" },
 };
 
 export function formatHistoryAmount(record: {
   direction: SettlementDirection;
   amount: number;
+  currency?: string;
 }): string {
-  if (record.direction === "received") return `+${formatINR(record.amount)}`;
-  if (record.direction === "paid") return `-${formatINR(record.amount)}`;
-  return formatINR(record.amount);
+  const text = formatINR(record.amount, record.currency);
+  return record.direction === "received" ? `+${text}` : `-${text}`;
 }
 
 export function getHistoryAmountClass(direction: SettlementDirection): string {
@@ -151,14 +139,12 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("en-IN", {
   day: "2-digit",
   month: "short",
   year: "numeric",
-  timeZone: "Asia/Kolkata",
 });
 
 const TIME_FORMATTER = new Intl.DateTimeFormat("en-IN", {
   hour: "numeric",
   minute: "2-digit",
   hour12: true,
-  timeZone: "Asia/Kolkata",
 });
 
 export function formatRecordDate(isoDate: string): { date: string; time: string } {

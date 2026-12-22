@@ -15,8 +15,6 @@ import Button from "@/components/common/Button";
 import Input from "@/components/common/Input";
 import type {
   ChangePasswordInput,
-  PasswordChangeResult,
-  Sourced,
   ToastTone,
 } from "./types";
 import {
@@ -29,7 +27,7 @@ import {
 interface ChangePasswordProps {
   onChangePassword: (
     input: ChangePasswordInput,
-  ) => Promise<Sourced<PasswordChangeResult>>;
+  ) => Promise<void>;
   onNotify?: (message: string, tone?: ToastTone) => void;
   className?: string;
 }
@@ -163,27 +161,19 @@ export function ChangePassword({
 
     setSubmitting(true);
     try {
-      const result = await onChangePassword({
+      // On success the app signs you out and sends you to the login page.
+      await onChangePassword({
         currentPassword,
         newPassword,
       });
-
-      if (result.source === "api" && result.data.changed) {
-        setCurrentPassword("");
-        setNewPassword("");
-        setConfirmPassword("");
-        setShowCurrent(false);
-        setShowNew(false);
-        setShowConfirm(false);
-        setSuccessMessage(
-          "Password changed. Use your new password the next time you log in.",
-        );
-        onNotify?.("Password updated.", "success");
-      } else {
-        setFormError(
-          "Password was not changed. The backend is unavailable, and passwords are never stored in the browser.",
-        );
-      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setShowCurrent(false);
+      setShowNew(false);
+      setShowConfirm(false);
+      setSuccessMessage("Password changed. Log in again with your new password.");
+      onNotify?.("Password updated.", "success");
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Could not change your password right now. Nothing was changed.");
     } finally {

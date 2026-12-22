@@ -22,6 +22,7 @@ from . import services
 from .permissions import IsOwner, IsSelf
 from .serializers import (
     ChangePasswordSerializer,
+    DeleteAccountSerializer,
     LoginSerializer,
     LogoutSerializer,
     ProfileSerializer,
@@ -104,6 +105,7 @@ class UserViewSet(ModelViewSet):
             "logout": LogoutSerializer,
             "profile": ProfileSerializer,
             "change_password": ChangePasswordSerializer,
+            "delete_account": DeleteAccountSerializer,
             "user_settings": UserSettingsSerializer,
         }
         return mapping.get(self.action, self.serializer_class)
@@ -125,7 +127,7 @@ class UserViewSet(ModelViewSet):
             payload["refresh"] = str(refresh)
 
         response = Response(payload, status=status_code)
-        services.set_auth_cookies(response, str(refresh))
+        payload["csrf_token"] = services.set_auth_cookies(response, str(refresh))
         return response
 
     # ------------------------------------------------------------------
@@ -224,6 +226,28 @@ class UserViewSet(ModelViewSet):
         return response
 
     # ------------------------------------------------------------------
+    # Account deletion
+    # ------------------------------------------------------------------
+
+    def delete_account(self, request):
+        """POST /api/auth/delete-account/ -> 200; anonymises the account.
+
+        Requires the current password.  Returns 409 while the user still has an
+        unsettled balance in any group.
+        """
+        serializer = DeleteAccountSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        services.delete_account(request.user)
+
+        response = Response(
+            {"detail": "Your account has been deleted."}, status=status.HTTP_200_OK
+        )
+        services.clear_auth_cookies(response)
+        return response
+
+    # ------------------------------------------------------------------
     # Settings
     # ------------------------------------------------------------------
 
@@ -296,5 +320,5 @@ class CookieTokenRefreshView(TokenRefreshView):
         response = Response(payload, status=status.HTTP_200_OK)
         if not from_body and new_refresh:
             # Rotation is enabled, so persist the new refresh + CSRF cookies.
-            services.set_auth_cookies(response, new_refresh)
+            payload["csrf_token"] = services.set_auth_cookies(response, new_refresh)
         return response

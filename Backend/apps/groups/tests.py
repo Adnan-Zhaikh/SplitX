@@ -309,6 +309,37 @@ class GroupCreationTests(GroupAPITestBase):
 # ---------------------------------------------------------------------------
 
 
+class GroupTypeTests(GroupAPITestBase):
+    def test_group_type_is_saved_returned_and_updatable(self):
+        self.auth(self.admin)
+        created = self.client.post(
+            "/api/groups/", {"name": "Goa", "type": "trip", "currency": "INR"}, format="json"
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED, created.data)
+        self.assertEqual(created.data["group_type"], "trip")
+        self.assertEqual(created.data["type"], "trip")
+
+        default = self.client.post("/api/groups/", {"name": "Misc"}, format="json")
+        self.assertEqual(default.data["group_type"], "other")
+
+        updated = self.client.patch(
+            f"/api/groups/{created.data['id']}/", {"groupType": "home"}, format="json"
+        )
+        self.assertEqual(updated.status_code, status.HTTP_200_OK, updated.data)
+        self.assertEqual(updated.data["type"], "home")
+
+        invalid = self.client.post(
+            "/api/groups/", {"name": "Bad", "type": "spaceship"}, format="json"
+        )
+        self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_dashboard_uses_stored_type(self):
+        self.auth(self.admin)
+        self.client.post("/api/groups/", {"name": "Plain name", "type": "work"}, format="json")
+        data = self.client.get("/api/dashboard/").data
+        self.assertEqual(data["groups"][0]["type"], "work")
+
+
 class GroupListingAndDetailTests(GroupAPITestBase):
     def setUp(self):
         self.group = self.make_group(name="Shared Trip", description="With friends")
@@ -808,14 +839,34 @@ class GroupMemberManagementTests(GroupAPITestBase):
             status.HTTP_404_NOT_FOUND,
         )
 
+    def test_member_can_leave_group_but_not_remove_others(self):
+        self.auth(self.member)
+        other_url = member_detail_url(self.group.id, self.admin.id)
+        self.assertEqual(
+            self.client.delete(other_url).status_code, status.HTTP_403_FORBIDDEN
+        )
+        own_url = member_detail_url(self.group.id, self.member.id)
+        self.assertEqual(
+            self.client.delete(own_url).status_code, status.HTTP_204_NO_CONTENT
+        )
+        self.assertFalse(
+            GroupMember.objects.get(group=self.group, user=self.member).is_active
+        )
+        # The group is no longer visible to the member who left.
+        self.assertEqual(
+            self.client.get(f"/api/groups/{self.group.id}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_last_admin_cannot_leave(self):
+        self.auth(self.admin)
+        response = self.client.delete(member_detail_url(self.group.id, self.admin.id))
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_non_admin_cannot_remove_members(self):
         self.auth(self.member)
         self.assertEqual(
             self.client.delete(member_detail_url(self.group.id, self.admin.id)).status_code,
-            status.HTTP_403_FORBIDDEN,
-        )
-        self.assertEqual(
-            self.client.delete(member_detail_url(self.group.id, self.member.id)).status_code,
             status.HTTP_403_FORBIDDEN,
         )
         self.assertTrue(

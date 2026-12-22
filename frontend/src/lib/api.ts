@@ -6,35 +6,56 @@ import axios, {
 } from "axios";
 
 /* ------------------------------------------------------------------ */
-/* Token storage                                                       */
+/* Session storage (access token + CSRF token)                         */
 /* ------------------------------------------------------------------ */
 
 export const TOKEN_STORAGE_KEY = "splitx.auth.token";
+export const CSRF_STORAGE_KEY = "splitx.auth.csrf";
+const CSRF_COOKIE_NAME = "splitx_csrf_token";
+
+function readStorage(key: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
+  } catch {
+    /* storage unavailable: the session lasts until reload */
+  }
+}
 
 export const tokenStorage = {
+  get: (): string | null => readStorage(TOKEN_STORAGE_KEY),
+  set: (token: string): void => writeStorage(TOKEN_STORAGE_KEY, token),
+  clear: (): void => {
+    writeStorage(TOKEN_STORAGE_KEY, null);
+    writeStorage(CSRF_STORAGE_KEY, null);
+  },
+};
+
+export const csrfStorage = {
+  /**
+   * The backend sets a readable CSRF cookie. When the API shares our origin
+   * (the default, through the Next.js proxy) JavaScript can read it directly.
+   * Otherwise we fall back to the copy the API returned in the login response.
+   */
   get(): string | null {
-    if (typeof window === "undefined") return null;
-    try {
-      return window.localStorage.getItem(TOKEN_STORAGE_KEY);
-    } catch {
-      return null;
+    if (typeof document !== "undefined") {
+      const match = document.cookie.split("; ").find((part) => part.startsWith(`${CSRF_COOKIE_NAME}=`));
+      if (match) return decodeURIComponent(match.slice(CSRF_COOKIE_NAME.length + 1));
     }
+    return readStorage(CSRF_STORAGE_KEY);
   },
-  set(token: string): void {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } catch {
-      /* storage unavailable: session lasts until reload */
-    }
-  },
-  clear(): void {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-    } catch {
-      /* ignore */
-    }
+  set: (token: string | null | undefined): void => {
+    if (token) writeStorage(CSRF_STORAGE_KEY, token);
   },
 };
 
@@ -68,7 +89,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function toMessages(value: unknown): string[] {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
+  if (Array.isArray(value)) return value.flatMap(toMessages);
+  if (isRecord(value)) return Object.values(value).flatMap(toMessages);
   return [];
 }
 
@@ -82,6 +104,9 @@ export function normalizeError(error: unknown): ApiError {
     const data = axiosError.response?.data ?? null;
 
     if (!axiosError.response) {
+      if (axiosError.code === "ECONNABORTED") {
+        return new ApiError("The server took too long to respond. Try again.", null);
+      }
       return new ApiError("Can't reach the server. Check your connection and try again.", null);
     }
 
@@ -106,12 +131,15 @@ export function normalizeError(error: unknown): ApiError {
       }
     }
 
-    return new ApiError(
-      message ?? (status === 401 ? "Your session has expired. Log in again." : "Something went wrong. Try again."),
-      status,
-      data,
-      fieldErrors,
-    );
+    if (!message) {
+      if (status === 401) message = "Your session has expired. Log in again.";
+      else if (status === 403) message = "You don't have permission to do that.";
+      else if (status === 404) message = "That item could not be found.";
+      else if (status !== null && status >= 500) message = "The server ran into a problem. Try again in a moment.";
+      else message = "Something went wrong. Try again.";
+    }
+
+    return new ApiError(message, status, data, fieldErrors);
   }
 
   if (error instanceof Error) return new ApiError(error.message);
@@ -119,62 +147,45 @@ export function normalizeError(error: unknown): ApiError {
 }
 
 /* ------------------------------------------------------------------ */
-/* Configurable endpoint paths                                         */
+/* Endpoints                                                           */
 /* ------------------------------------------------------------------ */
-/*
- * Paths come from environment variables so no backend route is invented
- * here. Next.js only inlines NEXT_PUBLIC_* variables that are referenced
- * literally, so each one is listed explicitly.
- *
- * Other modules (groups, expenses, ...) add their own entries to this
- * map and read them with getEndpoint("name").
- */
-const ENDPOINT_ENV = {
-  login: process.env.NEXT_PUBLIC_API_PATH_LOGIN,
-  register: process.env.NEXT_PUBLIC_API_PATH_REGISTER,
-  currentUser: process.env.NEXT_PUBLIC_API_PATH_CURRENT_USER,
-  logout: process.env.NEXT_PUBLIC_API_PATH_LOGOUT,
-  dashboard: process.env.NEXT_PUBLIC_API_PATH_DASHBOARD,
-  settlementsSummary: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_SUMMARY,
-  settlementsBalances: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_BALANCES,
-  settlementsSuggestions: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_SUGGESTIONS,
-  settlementsRecord: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_RECORD,
-  settlementsHistory: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENTS_HISTORY,
-  settlementDetail: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENT_DETAIL,
-  settlementComplete: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENT_COMPLETE,
-  settlementCancel: process.env.NEXT_PUBLIC_API_PATH_SETTLEMENT_CANCEL,
-} as const satisfies Record<string, string | undefined>;
 
-export type EndpointName = keyof typeof ENDPOINT_ENV;
-
-function envVarFor(name: string): string {
-  return `NEXT_PUBLIC_API_PATH_${name.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`;
-}
-
-/** Returns the configured path or throws a descriptive ApiError. */
-export function getEndpoint(name: EndpointName): string {
-  const path = ENDPOINT_ENV[name];
-  if (!path) {
-    throw new ApiError(`API path "${name}" is not configured. Set ${envVarFor(name)} in .env.local.`);
-  }
-  return path;
-}
-
-/** Returns the configured path, or null when it is intentionally unset. */
-export function getOptionalEndpoint(name: EndpointName): string | null {
-  return ENDPOINT_ENV[name] || null;
-}
+/** Every backend route the frontend calls, relative to NEXT_PUBLIC_API_BASE_URL. */
+export const ENDPOINTS = {
+  login: "/auth/login/",
+  register: "/auth/register/",
+  logout: "/auth/logout/",
+  refresh: "/auth/token/refresh/",
+  profile: "/auth/profile/",
+  changePassword: "/auth/change-password/",
+  deleteAccount: "/auth/delete-account/",
+  settings: "/auth/settings/",
+  dashboard: "/dashboard/",
+  groups: "/groups/",
+  expenses: "/expenses/",
+  receipts: "/receipts/",
+  invitations: "/invitations/",
+  settlementsSummary: "/settlements/summary/",
+  settlementsBalances: "/settlements/balances/",
+  settlementsSuggestions: "/settlements/suggestions/",
+  settlementsRecord: "/settlements/record/",
+  settlementsHistory: "/settlements/history/",
+  settlements: "/settlements/",
+} as const;
 
 /* ------------------------------------------------------------------ */
 /* Axios instance                                                      */
 /* ------------------------------------------------------------------ */
 
-const DEFAULT_TIMEOUT_MS = 15000;
-const AUTH_SCHEME = process.env.NEXT_PUBLIC_AUTH_SCHEME || "Bearer";
+const DEFAULT_TIMEOUT_MS = 20000;
+const TIMEOUT_MS = Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
+const BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "/api").replace(/\/+$/, "");
 
 export const apiClient: AxiosInstance = axios.create({
-  baseURL: process.env.NEXT_PUBLIC_API_BASE_URL || undefined,
-  timeout: Number(process.env.NEXT_PUBLIC_API_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS,
+  baseURL: BASE_URL,
+  timeout: TIMEOUT_MS,
+  // Send/receive the HttpOnly refresh cookie.
+  withCredentials: true,
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -183,33 +194,104 @@ export const apiClient: AxiosInstance = axios.create({
 
 let unauthorizedHandler: (() => void) | null = null;
 
-/** Registers a callback that runs whenever the API answers 401. */
+/** Registers a callback that runs when the session can no longer be refreshed. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
+/** Auth endpoints must never trigger a refresh-and-retry loop. */
+const NO_REFRESH_PATHS: string[] = [ENDPOINTS.login, ENDPOINTS.register, ENDPOINTS.refresh, ENDPOINTS.logout];
+
+function isNoRefreshRequest(config: AxiosRequestConfig | undefined): boolean {
+  const url = config?.url ?? "";
+  return NO_REFRESH_PATHS.some((path) => url.startsWith(path));
+}
+
+/* ------------------------- token refresh -------------------------- */
+
+interface RefreshResponse {
+  access?: string;
+  csrf_token?: string;
+}
+
+let refreshPromise: Promise<string | null> | null = null;
+
+/**
+ * Exchanges the HttpOnly refresh cookie for a new access token.
+ * Concurrent callers share one request, because the backend rotates (and
+ * blacklists) the refresh token on every use.
+ */
+export function refreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    const csrf = csrfStorage.get();
+    refreshPromise = axios
+      .post<RefreshResponse>(
+        `${BASE_URL}${ENDPOINTS.refresh}`,
+        {},
+        {
+          withCredentials: true,
+          timeout: TIMEOUT_MS,
+          headers: csrf ? { "X-CSRF-Token": csrf } : undefined,
+        },
+      )
+      .then((response) => {
+        const access = response.data.access ?? null;
+        if (access) tokenStorage.set(access);
+        csrfStorage.set(response.data.csrf_token);
+        return access;
+      })
+      .catch(() => null)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+/* --------------------------- interceptors ------------------------- */
+
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    if (!config.baseURL) {
-      return Promise.reject(
-        new ApiError("API base URL is not configured. Set NEXT_PUBLIC_API_BASE_URL in .env.local."),
-      );
-    }
     const token = tokenStorage.get();
     if (token && !config.headers.has("Authorization")) {
-      config.headers.set("Authorization", `${AUTH_SCHEME} ${token}`);
+      config.headers.set("Authorization", `Bearer ${token}`);
+    }
+    // Let the browser set the multipart boundary itself.
+    if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+      config.headers.delete("Content-Type");
+    }
+    // The logout endpoint verifies a CSRF header when it relies on the cookie.
+    if (config.url?.startsWith(ENDPOINTS.logout)) {
+      const csrf = csrfStorage.get();
+      if (csrf) config.headers.set("X-CSRF-Token", csrf);
     }
     return config;
   },
   (error: unknown) => Promise.reject(normalizeError(error)),
 );
 
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
+
 apiClient.interceptors.response.use(
   (response) => response,
-  (error: unknown) => {
-    const apiError = normalizeError(error);
-    if (apiError.status === 401) unauthorizedHandler?.();
-    return Promise.reject(apiError);
+  async (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const config = error.config as RetriableConfig | undefined;
+      if (config && !config._retried && !isNoRefreshRequest(config)) {
+        config._retried = true;
+        const access = await refreshAccessToken();
+        if (access) {
+          config.headers.set("Authorization", `Bearer ${access}`);
+          try {
+            return await apiClient.request(config);
+          } catch (retryError) {
+            throw normalizeError(retryError);
+          }
+        }
+      }
+      if (!isNoRefreshRequest(config)) unauthorizedHandler?.();
+    }
+    throw normalizeError(error);
   },
 );
 
@@ -227,11 +309,6 @@ export async function post<T, B = unknown>(url: string, body?: B, config?: Axios
   return response.data;
 }
 
-export async function put<T, B = unknown>(url: string, body?: B, config?: AxiosRequestConfig): Promise<T> {
-  const response = await apiClient.put<T>(url, body, config);
-  return response.data;
-}
-
 export async function patch<T, B = unknown>(url: string, body?: B, config?: AxiosRequestConfig): Promise<T> {
   const response = await apiClient.patch<T>(url, body, config);
   return response.data;
@@ -242,4 +319,4 @@ export async function del<T = void>(url: string, config?: AxiosRequestConfig): P
   return response.data;
 }
 
-export const api = { get, post, put, patch, delete: del };
+export const api = { get, post, patch, delete: del };

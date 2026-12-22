@@ -532,8 +532,12 @@ def update_expense(*, expense, data, user) -> Expense:
       existing shares can be reused (e.g. equal, or exact <-> unequal).
     """
     with transaction.atomic():
+        # ``of=("self",)`` locks only the expense row.  Without it PostgreSQL
+        # rejects the query ("FOR UPDATE cannot be applied to the nullable side
+        # of an outer join") because ``receipt`` is a nullable foreign key, which
+        # made every expense edit fail with a 500.
         locked = (
-            Expense.objects.select_for_update()
+            Expense.objects.select_for_update(of=("self",))
             .select_related("group", "paid_by", "receipt", "created_by")
             .get(pk=expense.pk)
         )
@@ -636,7 +640,7 @@ def delete_expense(*, expense, user) -> None:
     """Delete an expense (and its splits) if ``user`` is allowed to."""
     with transaction.atomic():
         locked = (
-            Expense.objects.select_for_update()
+            Expense.objects.select_for_update(of=("self",))
             .select_related("group")
             .get(pk=expense.pk)
         )

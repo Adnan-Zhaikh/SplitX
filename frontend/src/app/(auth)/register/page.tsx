@@ -2,24 +2,30 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Lock, Mail, UserRound } from "lucide-react";
 import Button from "@/components/common/Button";
 import Input from "@/components/common/Input";
 import { useAuth } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
 import { MIN_PASSWORD_LENGTH, isValidEmail } from "@/lib/auth";
+import { getPostLoginRedirect } from "@/lib/redirect";
 
 type Field = "name" | "email" | "password" | "confirmPassword";
 type FieldErrors = Partial<Record<Field, string>>;
 
 export default function RegisterPage() {
-  const { register, login } = useAuth();
+  const { register } = useAuth();
   const router = useRouter();
   const [form, setForm] = useState({ name: "", email: "", password: "", confirmPassword: "" });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [loginHref, setLoginHref] = useState("/login");
+  useEffect(() => {
+    // Carry ?next=... across between login and register.
+    setLoginHref(`/login${window.location.search}`);
+  }, []);
 
   const update = (field: Field) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -39,11 +45,9 @@ export default function RegisterPage() {
 
     setSubmitting(true);
     try {
-      const credentials = { email: form.email.trim(), password: form.password };
-      const result = await register({ name: form.name.trim(), ...credentials });
-      // If the backend doesn't sign people in on registration, do it now.
-      if (!result.authenticated) await login(credentials);
-      router.replace("/dashboard");
+      // Registration signs the new user in, so go straight to the dashboard.
+      await register({ name: form.name.trim(), email: form.email.trim(), password: form.password });
+      router.replace(getPostLoginRedirect());
     } catch (error) {
       const apiError = error instanceof ApiError ? error : null;
       setErrors({
@@ -115,7 +119,7 @@ export default function RegisterPage() {
 
       <p className="mt-8 text-center text-sm text-slate-500">
         Already have an account?{" "}
-        <Link href="/login" className="font-semibold text-brand-700 hover:underline">
+        <Link href={loginHref} className="font-semibold text-brand-700 hover:underline">
           Log in
         </Link>
       </p>

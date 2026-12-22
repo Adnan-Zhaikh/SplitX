@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Mail, Pencil, Phone, Sparkles } from "lucide-react";
+import { Camera, Mail, Pencil, Phone } from "lucide-react";
 import Button from "@/components/common/Button";
 import { UserAvatar } from "./UserAvatar";
 import type { UserProfile } from "./types";
@@ -8,7 +8,6 @@ import { cn } from "./utils";
 
 interface ProfileHeaderProps {
   profile: UserProfile;
-  isPreview?: boolean;
   onEdit: () => void;
   onChooseAvatar?: () => void;
   className?: string;
@@ -16,7 +15,6 @@ interface ProfileHeaderProps {
 
 export function ProfileHeader({
   profile,
-  isPreview = false,
   onEdit,
   onChooseAvatar,
   className,
@@ -41,12 +39,6 @@ export function ProfileHeader({
           className="pointer-events-none absolute -bottom-20 left-1/3 h-44 w-44 rounded-full border-[22px] border-white/[0.07]"
           aria-hidden="true"
         />
-        {isPreview && (
-          <span className="absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            Preview data
-          </span>
-        )}
       </div>
 
       <div className="relative px-5 pb-6 sm:px-7 sm:pb-7">

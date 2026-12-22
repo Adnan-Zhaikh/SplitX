@@ -3,7 +3,7 @@
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { setUnauthorizedHandler } from "@/lib/api";
 import * as authApi from "@/lib/auth";
-import type { AuthContextValue, LoginPayload, RegisterPayload, RegisterResult, User } from "@/types/auth";
+import type { AuthContextValue, LoginPayload, RegisterPayload, User } from "@/types/auth";
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -11,32 +11,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Restore the session from a stored token on first load.
+  // Restore the session on first load (refreshing an expired access token if needed).
   useEffect(() => {
     let cancelled = false;
-
-    async function restore() {
-      if (!authApi.hasStoredToken()) {
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const current = await authApi.fetchCurrentUser();
-        if (!cancelled) setUser(current);
-      } catch {
-        authApi.clearSession();
-      } finally {
+    authApi
+      .restoreSession()
+      .then((restored) => {
+        if (!cancelled) setUser(restored);
+      })
+      .finally(() => {
         if (!cancelled) setIsLoading(false);
-      }
-    }
-
-    void restore();
+      });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Any 401 from the API ends the session.
+  // When a request fails and the session can't be refreshed, sign the user out.
   useEffect(() => {
     setUnauthorizedHandler(() => {
       authApi.clearSession();
@@ -49,10 +40,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(await authApi.login(payload));
   }, []);
 
-  const register = useCallback(async (payload: RegisterPayload): Promise<RegisterResult> => {
-    const result = await authApi.register(payload);
-    if (result.authenticated && result.user) setUser(result.user);
-    return result;
+  const register = useCallback(async (payload: RegisterPayload) => {
+    setUser(await authApi.register(payload));
   }, []);
 
   const logout = useCallback(async () => {
@@ -64,6 +53,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(await authApi.fetchCurrentUser());
   }, []);
 
+  const clearSession = useCallback(() => {
+    authApi.clearSession();
+    setUser(null);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -73,8 +67,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       register,
       logout,
       refreshUser,
+      clearSession,
     }),
-    [user, isLoading, login, register, logout, refreshUser],
+    [user, isLoading, login, register, logout, refreshUser, clearSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

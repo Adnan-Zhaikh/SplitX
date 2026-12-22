@@ -4,15 +4,16 @@ import { cn, formatINR } from "./utils";
 interface OwesAmountProps {
   amount: number;
   count: number;
+  currency?: string;
   className?: string;
 }
 
-export function OwesAmount({ amount, count, className }: OwesAmountProps) {
+export function OwesAmount({ amount, count, currency = "INR", className }: OwesAmountProps) {
   const hasAmount = amount > 0;
 
   return (
     <article
-      aria-label={`You owe ${formatINR(amount)}`}
+      aria-label={`You owe ${formatINR(amount, currency)}`}
       className={cn(
         "relative flex items-center justify-between gap-4 overflow-hidden rounded-[26px] border border-rose-100 bg-gradient-to-br from-white via-white to-rose-50/80 p-5 shadow-[0_18px_40px_-32px_rgba(15,35,75,0.45)]",
         className,
@@ -27,7 +28,7 @@ export function OwesAmount({ amount, count, className }: OwesAmountProps) {
           You Owe
         </p>
         <p className="mt-2 text-[26px] font-bold leading-none tracking-[-0.03em] text-[#0B1F4B]">
-          {formatINR(amount)}
+          {formatINR(amount, currency)}
         </p>
         <p className="mt-2 text-xs font-medium text-slate-500">
           {hasAmount

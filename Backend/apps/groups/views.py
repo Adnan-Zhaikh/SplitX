@@ -11,7 +11,7 @@ All group routes are explicit actions on a single DRF ``ModelViewSet``
     DELETE /api/groups/{id}/                          delete group (admins only)
     GET    /api/groups/{id}/members/                  list active members
     POST   /api/groups/{id}/members/                  add member (admins only)
-    DELETE /api/groups/{id}/members/{user_id}/        remove member (admins only)
+    DELETE /api/groups/{id}/members/{user_id}/        remove member (admins), or leave (self)
 
 Access control is layered:
   * ``get_queryset`` only returns groups where the caller has an active
@@ -43,8 +43,10 @@ class GroupViewSet(ModelViewSet):
     serializer_class = GroupSerializer
     permission_classes = [IsAuthenticated]
 
-    ADMIN_ACTIONS = {"partial_update", "destroy", "add_member", "remove_member"}
-    MEMBER_ACTIONS = {"retrieve", "members"}
+    ADMIN_ACTIONS = {"partial_update", "destroy", "add_member"}
+    # ``remove_member`` needs membership only: any member may remove *themselves*
+    # (leave the group); removing someone else is re-checked as admin-only below.
+    MEMBER_ACTIONS = {"retrieve", "members", "remove_member"}
 
     def get_queryset(self):
         """Only groups the requesting user actively belongs to."""
@@ -132,7 +134,12 @@ class GroupViewSet(ModelViewSet):
         )
 
     def remove_member(self, request, pk=None, user_id=None):
-        """DELETE /api/groups/{id}/members/{user_id}/ -> 204 (admins only)."""
+        """DELETE /api/groups/{id}/members/{user_id}/ -> 204.
+
+        Admins can remove any member; every member can remove themselves.
+        """
         group = self.get_object()
+        if str(user_id) != str(request.user.pk):
+            services.require_group_admin(group, request.user)
         services.remove_group_member(group=group, target_user_id=user_id)
         return Response(status=status.HTTP_204_NO_CONTENT)

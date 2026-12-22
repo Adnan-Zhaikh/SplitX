@@ -6,6 +6,7 @@ import { HandCoins, ScanLine, Users, type LucideIcon } from "lucide-react";
 import Loader from "@/components/common/Loader";
 import { BrandMark } from "@/components/common/Sidebar";
 import { useAuth } from "@/hooks/useAuth";
+import { getPostLoginRedirect } from "@/lib/redirect";
 
 const HIGHLIGHTS: { icon: LucideIcon; text: string; tint: string }[] = [
   { icon: ScanLine, text: "Scan a receipt and assign each item.", tint: "bg-pastel-mint text-brand-700" },
@@ -19,7 +20,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated) router.replace("/dashboard");
+    if (!isLoading && isAuthenticated) router.replace(getPostLoginRedirect());
   }, [isAuthenticated, isLoading, router]);
 
   if (isLoading || isAuthenticated) return <Loader fullScreen label="Loading" />;

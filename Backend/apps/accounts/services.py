@@ -163,10 +163,17 @@ def set_csrf_cookie(response) -> str:
     return token
 
 
-def set_auth_cookies(response, refresh_token) -> None:
-    """Set both the HttpOnly refresh cookie and the double-submit CSRF cookie."""
+def set_auth_cookies(response, refresh_token) -> str:
+    """Set both the HttpOnly refresh cookie and the double-submit CSRF cookie.
+
+    Returns the CSRF token.  The API also puts it in the JSON body: when the
+    frontend runs on a different origin than the API, JavaScript cannot read the
+    API's cookie, so it needs the value from the response to echo it back in the
+    ``X-CSRF-Token`` header.  This is safe because a cross-site attacker cannot
+    read the response body.
+    """
     set_refresh_cookie(response, refresh_token)
-    set_csrf_cookie(response)
+    return set_csrf_cookie(response)
 
 
 def clear_auth_cookies(response) -> None:
@@ -195,6 +202,87 @@ def verify_csrf_header(request) -> None:
         raise CsrfVerificationFailed()
     if not hmac.compare_digest(str(cookie_token), str(header_token)):
         raise CsrfVerificationFailed()
+
+
+# ---------------------------------------------------------------------------
+# Account deletion
+# ---------------------------------------------------------------------------
+
+
+class AccountDeletionBlocked(APIException):
+    """Raised when an account still has money outstanding in a group."""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = (
+        "Settle your outstanding balances before deleting your account."
+    )
+    default_code = "account_deletion_blocked"
+
+
+def delete_account(user) -> None:
+    """Delete (anonymise) ``user``'s account.
+
+    Expenses and settlements reference users, so hard-deleting a user would
+    destroy other members' records.  Instead the account is anonymised and
+    deactivated, which removes all personal data while keeping group history
+    intact.
+
+    * Blocked with 409 while the user has a non-zero balance in any group.
+    * Groups where the user is the only active member are deleted.
+    * Groups where the user is the only admin hand the admin role to the
+      longest-standing other member.
+    """
+    from apps.groups.models import Group, GroupMember
+    from apps.groups.services import delete_group
+    from apps.settlements.services import build_group_ledger
+
+    memberships = list(
+        GroupMember.objects.filter(user=user, is_active=True).select_related("group")
+    )
+    for membership in memberships:
+        ledger = build_group_ledger(membership.group)
+        if ledger["balances"].get(user.id, 0) != 0:
+            raise AccountDeletionBlocked(
+                f"You still have an unsettled balance in \"{membership.group.name}\". "
+                "Settle up before deleting your account."
+            )
+
+    with transaction.atomic():
+        for membership in memberships:
+            group = membership.group
+            others = list(
+                GroupMember.objects.filter(group=group, is_active=True)
+                .exclude(user=user)
+                .order_by("joined_at", "id")
+            )
+            if not others:
+                delete_group(Group.objects.get(pk=group.pk))
+                continue
+            if membership.role == GroupMember.Role.ADMIN and not any(
+                other.role == GroupMember.Role.ADMIN for other in others
+            ):
+                others[0].role = GroupMember.Role.ADMIN
+                others[0].save(update_fields=["role"])
+            membership.is_active = False
+            membership.save(update_fields=["is_active"])
+
+        revoke_all_refresh_tokens(user)
+
+        picture_name = user.profile_picture.name if user.profile_picture else None
+        user.is_active = False
+        user.email = f"deleted-{user.pk}@deleted.splitx.invalid"
+        user.username = f"deleted-{user.pk}"
+        user.full_name = "Deleted user"
+        user.phone_number = ""
+        user.profile_picture = None
+        user.set_unusable_password()
+        user.save()
+
+    if picture_name:
+        try:
+            default_storage.delete(picture_name)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------

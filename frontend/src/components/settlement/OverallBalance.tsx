@@ -4,17 +4,20 @@ import { cn, formatINR, formatSignedINR } from "./utils";
 
 interface OverallBalanceProps {
   balance: number;
+  currency?: string;
+  /** Balances in other currencies, shown as a note (never added into the main number). */
+  otherCurrencies?: Array<{ currency: string; netBalance: number }>;
   className?: string;
   children?: ReactNode;
 }
 
-function getBalanceCopy(balance: number): string {
-  if (balance > 0) return `You are owed ${formatINR(balance)}.`;
-  if (balance < 0) return `You owe ${formatINR(balance)}.`;
+function getBalanceCopy(balance: number, currency: string): string {
+  if (balance > 0) return `You are owed ${formatINR(balance, currency)}.`;
+  if (balance < 0) return `You owe ${formatINR(balance, currency)}.`;
   return "You're all settled up. Nothing is pending.";
 }
 
-export function OverallBalance({ balance, className, children }: OverallBalanceProps) {
+export function OverallBalance({ balance, currency = "INR", otherCurrencies = [], className, children }: OverallBalanceProps) {
   const isPositive = balance > 0;
   const isNegative = balance < 0;
 
@@ -53,10 +56,10 @@ export function OverallBalance({ balance, className, children }: OverallBalanceP
             Your Balance
           </p>
           <p className="mt-2 text-[38px] font-bold leading-none tracking-[-0.04em] sm:text-[46px] xl:text-[50px]">
-            {formatSignedINR(balance)}
+            {formatSignedINR(balance, currency)}
           </p>
           <p className="mt-3 text-sm font-medium leading-6 text-white/85 sm:text-[15px]">
-            {getBalanceCopy(balance)}
+            {getBalanceCopy(balance, currency)}
           </p>
         </div>
 
@@ -88,10 +91,14 @@ export function OverallBalance({ balance, className, children }: OverallBalanceP
       <div className="relative mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/15 pt-4 text-xs font-medium text-white/70">
         <span className="inline-flex items-center gap-1.5">
           <ShieldCheck size={14} aria-hidden="true" />
-          Every settlement needs your confirmation
+          SplitX records payments. It doesn&apos;t move money.
         </span>
         <span className="hidden h-1 w-1 rounded-full bg-white/40 sm:block" aria-hidden="true" />
-        <span>Across all your groups</span>
+        <span>
+          {otherCurrencies.length > 0
+            ? `${currency} groups. Also: ${otherCurrencies.map((entry) => `${entry.currency} ${formatSignedINR(entry.netBalance, entry.currency)}`).join(", ")}`
+            : "Across all your groups"}
+        </span>
       </div>
     </section>
   );

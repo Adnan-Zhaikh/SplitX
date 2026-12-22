@@ -224,6 +224,23 @@ class LogoutSerializer(AliasInputMixin, serializers.Serializer):
     refresh = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
 
 
+class DeleteAccountSerializer(serializers.Serializer):
+    """Password confirmation required before an account is deleted."""
+
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        style={"input_type": "password"},
+    )
+
+    def validate_password(self, value):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user is None or not user.check_password(value):
+            raise serializers.ValidationError("Password is incorrect.")
+        return value
+
+
 class ProfileUpdateSerializer(AliasInputMixin, serializers.ModelSerializer):
     """Validate partial profile updates (JSON or multipart for the picture)."""
 

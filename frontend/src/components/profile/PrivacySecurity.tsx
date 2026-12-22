@@ -12,22 +12,14 @@ import Button from "@/components/common/Button";
 import Input from "@/components/common/Input";
 import { ChangePassword } from "./ChangePassword";
 import { ProfileModal } from "./ProfileModal";
-import type {
-  ChangePasswordInput,
-  DeleteAccountResult,
-  LogoutResult,
-  PasswordChangeResult,
-  Sourced,
-  ToastTone,
-} from "./types";
+import type { ChangePasswordInput, ToastTone } from "./types";
 import { cn } from "./utils";
 
 interface PrivacySecurityProps {
-  onChangePassword: (
-    input: ChangePasswordInput,
-  ) => Promise<Sourced<PasswordChangeResult>>;
-  onLogout: () => Promise<Sourced<LogoutResult>>;
-  onDeleteAccount: () => Promise<Sourced<DeleteAccountResult>>;
+  onChangePassword: (input: ChangePasswordInput) => Promise<void>;
+  onLogout: () => Promise<void>;
+  /** Requires the current password. Resolves after the account is deleted. */
+  onDeleteAccount: (password: string) => Promise<void>;
   onNotify?: (message: string, tone?: ToastTone) => void;
   className?: string;
 }
@@ -47,6 +39,7 @@ export function PrivacySecurity({
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
 
   const openLogout = () => {
     setLogoutError("");
@@ -79,6 +72,7 @@ export function PrivacySecurity({
 
   const openDelete = () => {
     setDeleteConfirmText("");
+    setDeletePassword("");
     setDeleteError("");
     setDeleteOpen(true);
   };
@@ -87,24 +81,22 @@ export function PrivacySecurity({
     if (deleting) return;
     setDeleteOpen(false);
     setDeleteConfirmText("");
+    setDeletePassword("");
     setDeleteError("");
   };
 
   const handleDelete = async () => {
-    if (deleting || deleteConfirmText.trim() !== "DELETE") return;
+    if (deleting || deleteConfirmText.trim() !== "DELETE" || !deletePassword) return;
     setDeleting(true);
     setDeleteError("");
     try {
-      const result = await onDeleteAccount();
-      if (result.source === "api" && result.data.deleted) {
-        setDeleteOpen(false);
-      } else {
-        setDeleteError(
-          "Account deletion is unavailable in preview mode. Nothing was deleted.",
-        );
-      }
-    } catch {
-      setDeleteError("Could not delete your account right now. Nothing was deleted.");
+      // On success the app signs you out and goes to the login page.
+      await onDeleteAccount(deletePassword);
+      setDeleteOpen(false);
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error ? error.message : "Could not delete your account right now. Nothing was deleted.",
+      );
     } finally {
       setDeleting(false);
     }
@@ -251,8 +243,10 @@ export function PrivacySecurity({
                 This action cannot be undone.
               </p>
               <p className="mt-1">
-                Your profile, group memberships and settlement history will be
-                removed. Outstanding balances should be settled first.
+                Your name, email, phone and picture are erased and you are removed
+                from your groups. Expenses you shared stay in those groups for the
+                other members, under &quot;Deleted user&quot;. You can&apos;t delete your
+                account while you have an unsettled balance.
               </p>
             </div>
           </div>
@@ -283,6 +277,16 @@ export function PrivacySecurity({
             </p>
           </div>
 
+          <Input
+            id="delete-account-password"
+            label="Your password"
+            type="password"
+            value={deletePassword}
+            onChange={(event) => setDeletePassword(event.target.value)}
+            autoComplete="current-password"
+            disabled={deleting}
+          />
+
           <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
             <Button
               type="button"
@@ -298,7 +302,7 @@ export function PrivacySecurity({
               variant="secondary"
               size="md"
               onClick={handleDelete}
-              disabled={deleting || deleteConfirmText.trim() !== "DELETE"}
+              disabled={deleting || deleteConfirmText.trim() !== "DELETE" || !deletePassword}
               style={{ backgroundColor: "#E11D48", color: "#FFFFFF", borderColor: "#E11D48" }}
               className="hover:opacity-90 disabled:opacity-50"
             >

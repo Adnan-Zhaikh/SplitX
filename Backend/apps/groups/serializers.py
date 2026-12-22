@@ -202,6 +202,8 @@ class GroupWriteSerializer(AliasInputMixin, serializers.ModelSerializer):
     input_aliases = {
         "groupImage": "group_image",
         "image": "group_image",
+        "type": "group_type",
+        "groupType": "group_type",
         "removeGroupImage": "remove_group_image",
         "remove_image": "remove_group_image",
     }
@@ -218,6 +220,11 @@ class GroupWriteSerializer(AliasInputMixin, serializers.ModelSerializer):
         required=False,
         default=UserSettings.Currency.USD,
     )
+    group_type = serializers.ChoiceField(
+        choices=Group.GroupType.choices,
+        required=False,
+        default=Group.GroupType.OTHER,
+    )
     group_image = serializers.ImageField(required=False, allow_null=True)
     remove_group_image = serializers.BooleanField(
         write_only=True,
@@ -231,6 +238,7 @@ class GroupWriteSerializer(AliasInputMixin, serializers.ModelSerializer):
             "name",
             "description",
             "currency",
+            "group_type",
             "group_image",
             "remove_group_image",
         )
@@ -239,6 +247,9 @@ class GroupWriteSerializer(AliasInputMixin, serializers.ModelSerializer):
         currency = data.get("currency")
         if isinstance(currency, str):
             data["currency"] = currency.strip().upper()
+        group_type = data.get("group_type")
+        if isinstance(group_type, str):
+            data["group_type"] = group_type.strip().lower()
         return data
 
     def validate_name(self, value):
@@ -284,6 +295,7 @@ class GroupSerializer(serializers.ModelSerializer):
     groupImage = serializers.ImageField(source="group_image", read_only=True)
     image_url = serializers.SerializerMethodField()
     imageUrl = serializers.SerializerMethodField()
+    type = serializers.CharField(source="group_type", read_only=True)
     created_by = serializers.PrimaryKeyRelatedField(read_only=True)
     createdBy = serializers.PrimaryKeyRelatedField(source="created_by", read_only=True)
     creator = MemberUserSerializer(source="created_by", read_only=True)
@@ -305,6 +317,8 @@ class GroupSerializer(serializers.ModelSerializer):
             "image_url",
             "imageUrl",
             "currency",
+            "group_type",
+            "type",
             "created_by",
             "createdBy",
             "creator",

@@ -3,7 +3,6 @@
 import {
   BellRing,
   History,
-  Info,
   Send,
   UsersRound,
 } from "lucide-react";
@@ -17,7 +16,6 @@ interface BalanceListProps {
   onRequestPayment: (person: PersonBalance) => void;
   onMakePayment: (person: PersonBalance) => void;
   onViewHistory: (person: PersonBalance) => void;
-  isDemo?: boolean;
   className?: string;
 }
 
@@ -51,7 +49,6 @@ export function BalanceList({
   onRequestPayment,
   onMakePayment,
   onViewHistory,
-  isDemo = false,
   className,
 }: BalanceListProps) {
   return (
@@ -107,7 +104,6 @@ export function BalanceList({
                   <SettlementAvatar
                     name={person.name}
                     avatarUrl={person.avatarUrl}
-                    color={person.color}
                     size="md"
                   />
                   <div className="min-w-0">
@@ -123,6 +119,7 @@ export function BalanceList({
                         aria-hidden="true"
                       />
                       {status.label}
+                      <span className="font-medium text-slate-400">· {person.groupName}</span>
                     </p>
                   </div>
                 </div>
@@ -134,7 +131,7 @@ export function BalanceList({
                       status.amountClassName,
                     )}
                   >
-                    {formatSignedINR(person.balance)}
+                    {formatSignedINR(person.balance, person.currency)}
                   </p>
 
                   {owesYou && (
@@ -188,13 +185,6 @@ export function BalanceList({
         </ul>
       )}
 
-      {isDemo && balances.length > 0 && (
-        <p className="mt-4 flex items-start gap-2 rounded-2xl bg-[#F7F9FC] px-3.5 py-3 text-[11px] leading-5 text-slate-500">
-          <Info size={14} className="mt-0.5 shrink-0 text-sky-600" aria-hidden="true" />
-          Preview balances. Payments and requests are recorded on this page only when the backend
-          is unavailable. No real money is moved.
-        </p>
-      )}
     </section>
   );
 }

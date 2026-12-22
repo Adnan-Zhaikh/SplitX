@@ -1,293 +1,194 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
+import { ApiError } from "@/lib/api";
+import { createCustomAvatar, createPresetAvatar, DEFAULT_AVATAR_ID, isPresetAvatarId } from "./avatarData";
+import { DEFAULT_PREFERENCES } from "./preferences";
 import {
   changePasswordRequest,
   deleteAccountRequest,
-  fetchProfileSnapshot,
-  logoutRequest,
+  fetchSettings,
   updateAvatarRequest,
-  updatePreferencesRequest,
   updateProfileRequest,
+  updateSettingsRequest,
 } from "./profileApi";
-import {
-  clearCachedPreferences,
-  clearCachedProfile,
-  loadCachedPreferences,
-  loadCachedProfile,
-  saveCachedPreferences,
-  saveCachedProfile,
-} from "./profileStorage";
-import { createProfileFromAuth, DEFAULT_PREFERENCES } from "./mockData";
+import { clearDeviceSettings, loadDeviceSettings, saveDeviceSettings } from "./profileStorage";
 import type {
   AvatarSelection,
   ChangePasswordInput,
-  DataSource,
-  DeleteAccountResult,
-  LogoutResult,
-  PasswordChangeResult,
   PreferencesSyncState,
-  Sourced,
   ToastMessage,
   ToastTone,
   UpdateProfileInput,
   UserPreferences,
   UserProfile,
 } from "./types";
+import type { User } from "@/types/auth";
 
-interface AuthContextLike {
-  user?: unknown;
-  logout?: () => void | Promise<void>;
-  signOut?: () => void | Promise<void>;
-  refreshUser?: () => Promise<void>;
-  updateUser?: (patch: Record<string, unknown>) => void | Promise<void>;
-  setUser?: (patch: Record<string, unknown>) => void | Promise<void>;
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError || error instanceof Error ? error.message : fallback;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function getAuthUserId(authUser: unknown): string {
-  if (!isRecord(authUser)) return "anonymous";
-  const id = authUser.id ?? authUser.userId ?? authUser.email;
-  return typeof id === "string" && id ? id : "anonymous";
+function profileFromUser(user: User, presetAvatarId: string | null): UserProfile {
+  const avatar: AvatarSelection = user.avatarUrl
+    ? createCustomAvatar(user.avatarUrl)
+    : createPresetAvatar(isPresetAvatarId(presetAvatarId) ? presetAvatarId : DEFAULT_AVATAR_ID);
+  return {
+    id: user.id,
+    fullName: user.name,
+    email: user.email,
+    phone: user.phone ?? "",
+    avatar,
+    createdAt: user.joinedAt,
+  };
 }
 
 /**
- * Shared profile state for all Profile routes.
+ * Shared state for the Profile routes.
  *
- * - Starts from AuthContext (or the labeled sample profile).
- * - Hydrates from the backend when available, otherwise keeps local preview data.
- * - Caches profile and preferences locally so preview edits survive route changes.
- * - Never stores passwords.
+ * - The profile comes from the signed-in user (AuthContext), which is loaded from the API.
+ * - Account settings load from and save to the API. Failures roll the change back and tell the person.
+ * - Only dark mode and the chosen preset avatar are kept on this device.
  */
 export function useProfileData() {
   const router = useRouter();
-  const auth = useAuth() as AuthContextLike | null | undefined;
-  const authUser = auth?.user;
+  const { user, refreshUser, logout: authLogout, clearSession } = useAuth();
+  const userId = user?.id ?? "";
 
-  const authRef = useRef<AuthContextLike | null | undefined>(auth);
-  const authUserRef = useRef<unknown>(authUser);
-  authRef.current = auth;
-  authUserRef.current = authUser;
-
-  const [profile, setProfile] = useState<UserProfile>(() => createProfileFromAuth(authUser));
-  const [preferences, setPreferences] = useState<UserPreferences>(() => ({
+  const [device, setDevice] = useState(() => loadDeviceSettings(userId));
+  const [preferences, setPreferences] = useState<UserPreferences>({
     ...DEFAULT_PREFERENCES,
-  }));
-  const [dataSource, setDataSource] = useState<DataSource>("mock");
-  const [preferencesSync, setPreferencesSync] = useState<PreferencesSyncState>("local");
+    darkMode: device.darkMode,
+  });
+  const [preferencesSync, setPreferencesSync] = useState<PreferencesSyncState>("saving");
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const hasLocalChangesRef = useRef(false);
+  const preferencesRef = useRef(preferences);
+  preferencesRef.current = preferences;
 
-  const authUserId = getAuthUserId(authUser);
-
-  useEffect(() => {
-    if (hasLocalChangesRef.current) return;
-    let active = true;
-    const cachedProfile = loadCachedProfile();
-    const cachedPreferences = loadCachedPreferences();
-
-    if (cachedProfile) setProfile(cachedProfile);
-    if (cachedPreferences) setPreferences(cachedPreferences);
-
-    const authProfile = createProfileFromAuth(authUserRef.current);
-    // Only reuse the cache if it belongs to the signed-in account.
-    const ownCache = cachedProfile?.id === authProfile.id ? cachedProfile : null;
-
-    fetchProfileSnapshot(ownCache ?? authProfile, cachedPreferences ?? undefined).then((result) => {
-      if (!active || hasLocalChangesRef.current) return;
-
-      setDataSource(result.source);
-
-      if (result.source === "api") {
-        setProfile(result.data.profile);
-        saveCachedProfile(result.data.profile);
-        setPreferences(result.data.preferences);
-        saveCachedPreferences(result.data.preferences);
-        setPreferencesSync("synced");
-        return;
-      }
-
-      if (!cachedProfile) {
-        setProfile(result.data.profile);
-        saveCachedProfile(result.data.profile);
-      }
-      if (!cachedPreferences) {
-        setPreferences(result.data.preferences);
-        saveCachedPreferences(result.data.preferences);
-      }
-      setPreferencesSync("local");
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [authUserId]);
+  const profile = useMemo<UserProfile | null>(
+    () => (user ? profileFromUser(user, device.presetAvatarId) : null),
+    [user, device.presetAvatarId],
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
-  const pushToast = useCallback(
-    (message: string, tone: ToastTone = "success") => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      setToasts((current) => [...current.slice(-2), { id, message, tone }]);
-      window.setTimeout(() => {
-        setToasts((current) => current.filter((toast) => toast.id !== id));
-      }, 4500);
-    },
-    [],
-  );
-
-  const syncAuthUser = useCallback((nextProfile: UserProfile) => {
-    const authRecord = authRef.current as unknown as Record<string, unknown> | null;
-    if (!authRecord) return;
-    const updater = authRecord.updateUser ?? authRecord.setUser;
-    if (typeof updater !== "function") return;
-
-    const current = isRecord(authUserRef.current) ? authUserRef.current : {};
-    try {
-      updater.call(authRecord, {
-        ...current,
-        name: nextProfile.fullName,
-        fullName: nextProfile.fullName,
-        email: nextProfile.email,
-        phone: nextProfile.phone,
-        avatar: nextProfile.avatar,
-        avatarId: nextProfile.avatar.avatarId,
-        avatarUrl: nextProfile.avatar.avatarUrl,
-      });
-    } catch {
-      // AuthContext may not accept profile patches. The profile page still updates.
-    }
+  const pushToast = useCallback((message: string, tone: ToastTone = "success") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setToasts((current) => [...current.slice(-2), { id, message, tone }]);
+    window.setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 4500);
   }, []);
 
+  // Load this account's device settings and server settings once the user is known.
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const local = loadDeviceSettings(userId);
+    setDevice(local);
+    setPreferencesSync("saving");
+    fetchSettings(local.darkMode)
+      .then((loaded) => {
+        if (!active) return;
+        setPreferences(loaded);
+        setPreferencesSync("synced");
+      })
+      .catch(() => {
+        if (!active) return;
+        setPreferences((current) => ({ ...current, darkMode: local.darkMode }));
+        setPreferencesSync("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
   const updateProfile = useCallback(
-    async (input: UpdateProfileInput): Promise<Sourced<UserProfile>> => {
-      hasLocalChangesRef.current = true;
-      const result = await updateProfileRequest(input, profile);
-      setProfile(result.data);
-      saveCachedProfile(result.data);
-      syncAuthUser(result.data);
-      await authRef.current?.refreshUser?.();
-      return result;
+    async (input: UpdateProfileInput): Promise<void> => {
+      await updateProfileRequest(input, device.presetAvatarId);
+      await refreshUser();
     },
-    [profile, syncAuthUser],
+    [device.presetAvatarId, refreshUser],
   );
 
   const saveAvatar = useCallback(
-    async (avatar: AvatarSelection): Promise<Sourced<UserProfile>> => {
-      hasLocalChangesRef.current = true;
-      const result = await updateAvatarRequest(avatar, profile);
-      setProfile(result.data);
-      saveCachedProfile(result.data);
-      syncAuthUser(result.data);
-      await authRef.current?.refreshUser?.();
-      return result;
+    async (avatar: AvatarSelection): Promise<void> => {
+      if (avatar.type === "preset" && isPresetAvatarId(avatar.avatarId)) {
+        const presetAvatarId = avatar.avatarId;
+        await updateAvatarRequest(avatar, device.presetAvatarId);
+        saveDeviceSettings(userId, { presetAvatarId });
+        setDevice((current) => ({ ...current, presetAvatarId }));
+      } else {
+        await updateAvatarRequest(avatar, device.presetAvatarId);
+      }
+      await refreshUser();
     },
-    [profile, syncAuthUser],
+    [device.presetAvatarId, refreshUser, userId],
   );
 
   const updatePreferences = useCallback(
-    async (nextPreferences: UserPreferences): Promise<Sourced<UserPreferences>> => {
-      hasLocalChangesRef.current = true;
-      setPreferences(nextPreferences);
-      saveCachedPreferences(nextPreferences);
-      setPreferencesSync("saving");
+    async (next: UserPreferences): Promise<void> => {
+      const previous = preferencesRef.current;
+      setPreferences(next);
 
-      const result = await updatePreferencesRequest(nextPreferences);
-      if (result.source === "api") {
-        setPreferences(result.data);
-        saveCachedPreferences(result.data);
-        setPreferencesSync("synced");
-      } else {
-        setPreferencesSync("local");
+      if (next.darkMode !== previous.darkMode) {
+        saveDeviceSettings(userId, { darkMode: next.darkMode });
+        setDevice((current) => ({ ...current, darkMode: next.darkMode }));
       }
-      return result;
+
+      const serverChanged =
+        next.emailNotifications !== previous.emailNotifications ||
+        next.inAppNotifications !== previous.inAppNotifications ||
+        next.settlementReminders !== previous.settlementReminders ||
+        next.profileVisible !== previous.profileVisible ||
+        next.currency !== previous.currency;
+      if (!serverChanged) return;
+
+      setPreferencesSync("saving");
+      try {
+        setPreferences(await updateSettingsRequest(next));
+        setPreferencesSync("synced");
+      } catch (error) {
+        // Roll back the server-backed settings so the screen never claims something that isn't saved.
+        setPreferences({ ...previous, darkMode: next.darkMode });
+        setPreferencesSync("error");
+        pushToast(errorMessage(error, "Couldn't save that setting. Try again."), "error");
+      }
     },
-    [],
+    [pushToast, userId],
   );
 
   const changePassword = useCallback(
-    async (input: ChangePasswordInput): Promise<Sourced<PasswordChangeResult>> => {
-      const result = await changePasswordRequest(input);
-      // The server revokes sessions after a password change.
-      clearCachedProfile();
-      await authRef.current?.logout?.();
+    async (input: ChangePasswordInput): Promise<void> => {
+      await changePasswordRequest(input);
+      // The server signs every session out after a password change.
+      clearSession();
       router.push("/login");
-      return result;
     },
-    [router],
+    [clearSession, router],
   );
 
-  const logout = useCallback(async (): Promise<Sourced<LogoutResult>> => {
-    // Stop hydration before auth state changes. This prevents a profile fetch
-    // from writing the cache back after logout.
-    hasLocalChangesRef.current = true;
-    const authRecord = authRef.current;
-    const logoutFn = authRecord?.logout ?? authRecord?.signOut;
+  const logout = useCallback(async (): Promise<void> => {
+    await authLogout();
+    router.push("/login");
+  }, [authLogout, router]);
 
-    try {
-      if (typeof logoutFn === "function") {
-        await logoutFn.call(authRecord);
-        clearCachedProfile();
-        router.push("/login");
-        router.refresh();
-        return { data: { loggedOut: true }, source: "api" };
-      }
-
-      const result = await logoutRequest();
-      if (result.source === "mock") {
-        throw new Error(
-          "Could not log out because the backend is unavailable. Nothing changed.",
-        );
-      }
-
-      clearCachedProfile();
+  const deleteAccount = useCallback(
+    async (password: string): Promise<void> => {
+      await deleteAccountRequest(password);
+      clearDeviceSettings(userId);
+      clearSession();
       router.push("/login");
-      router.refresh();
-      return result;
-    } catch (error) {
-      hasLocalChangesRef.current = false;
-      throw error;
-    }
-  }, [router]);
-
-  const deleteAccount = useCallback(async (): Promise<Sourced<DeleteAccountResult>> => {
-    hasLocalChangesRef.current = true;
-    const result = await deleteAccountRequest();
-    if (result.source === "api") {
-      clearCachedProfile();
-      clearCachedPreferences();
-
-      const authRecord = authRef.current;
-      const logoutFn = authRecord?.logout ?? authRecord?.signOut;
-      if (typeof logoutFn === "function") {
-        try {
-          await logoutFn.call(authRecord);
-        } catch {
-          // The account is already deleted. Continue to the login page.
-        }
-      }
-
-      router.push("/login");
-      router.refresh();
-    } else {
-      hasLocalChangesRef.current = false;
-    }
-    return result;
-  }, [router]);
+    },
+    [clearSession, router, userId],
+  );
 
   return {
     profile,
     preferences,
-    dataSource,
     preferencesSync,
-    isPreview: dataSource === "mock",
     toasts,
     pushToast,
     dismissToast,

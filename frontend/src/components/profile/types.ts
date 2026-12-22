@@ -1,10 +1,3 @@
-export type DataSource = "api" | "mock";
-
-export interface Sourced<T> {
-  data: T;
-  source: DataSource;
-}
-
 export type AvatarType = "preset" | "custom";
 
 /**
@@ -34,19 +27,23 @@ export interface UserProfile {
   createdAt?: string;
 }
 
+/**
+ * `darkMode` lives on this device; everything else is saved to the account.
+ */
 export interface UserPreferences {
   darkMode: boolean;
   emailNotifications: boolean;
+  /** Stored by the backend as "push notifications". */
   inAppNotifications: boolean;
-  soundEffects: boolean;
+  /** Reminders about unsettled balances. */
+  settlementReminders: boolean;
+  /** Whether other group members can see your profile details. */
+  profileVisible: boolean;
+  /** Preferred currency for totals on the dashboard and settlement pages. */
+  currency: string;
 }
 
 export type PreferencesSyncState = "local" | "saving" | "synced" | "error";
-
-export interface ProfileSnapshot {
-  profile: UserProfile;
-  preferences: UserPreferences;
-}
 
 export interface UpdateProfileInput {
   fullName: string;
@@ -57,18 +54,6 @@ export interface UpdateProfileInput {
 export interface ChangePasswordInput {
   currentPassword: string;
   newPassword: string;
-}
-
-export interface PasswordChangeResult {
-  changed: boolean;
-}
-
-export interface DeleteAccountResult {
-  deleted: boolean;
-}
-
-export interface LogoutResult {
-  loggedOut: boolean;
 }
 
 export type ToastTone = "success" | "error" | "info";

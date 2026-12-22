@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BellRing,
   CheckCircle2,
@@ -20,170 +13,156 @@ import {
   Zap,
 } from "lucide-react";
 import Button from "@/components/common/Button";
+import Loader from "@/components/common/Loader";
 import { BalanceList } from "@/components/settlement/BalanceList";
-import { MakePaymentModal } from "@/components/settlement/MakePaymentModal";
 import { OverallBalance } from "@/components/settlement/OverallBalance";
 import { OwedAmount } from "@/components/settlement/OwedAmount";
 import { OwesAmount } from "@/components/settlement/OwesAmount";
-import { RequestPaymentModal } from "@/components/settlement/RequestPaymentModal";
-import { SettleAllModal } from "@/components/settlement/SettleAllModal";
+import { PaymentModal } from "@/components/settlement/PaymentModal";
+import { SettleAllModal, type SettleAllResult } from "@/components/settlement/SettleAllModal";
 import { SettlementCard } from "@/components/settlement/SettlementCard";
 import { SettlementHistory } from "@/components/settlement/SettlementHistory";
 import {
+  cancelSettlement,
+  completeSettlement,
   fetchSettlementSnapshot,
-  makePayment as makePaymentRequest,
-  requestPayment as requestPaymentRequest,
-  settleAllBalances,
+  makePayment,
+  recordReceived,
+  requestPayment,
 } from "@/components/settlement/settlementApi";
-import {
-  createInitialSettlementState,
-  settlementReducer,
-} from "@/components/settlement/settlementReducer";
-import {
-  ToastStack,
-  type ToastItem,
-  type ToastTone,
-} from "@/components/settlement/Toast";
+import { ToastStack, type ToastItem, type ToastTone } from "@/components/settlement/Toast";
 import type {
-  DataSource,
   MakePaymentInput,
+  PaymentMethod,
   PersonBalance,
   RequestPaymentInput,
+  SettlementRecord,
+  SettlementSnapshot,
 } from "@/components/settlement/types";
 import { formatINR } from "@/components/settlement/utils";
+import { useAuth } from "@/hooks/useAuth";
+
+type ActiveModal = { kind: "none" } | { kind: "pay" | "request"; personId: string | null } | { kind: "settleAll" };
 
 export default function SettlementPage() {
-  const [state, dispatch] = useReducer(
-    settlementReducer,
-    undefined,
-    createInitialSettlementState,
-  );
+  const { user } = useAuth();
+  const userId = user?.id ?? "";
 
-  // The sample workspace renders immediately. A backend snapshot replaces it if available.
-  const [dataSource, setDataSource] = useState<DataSource>("mock");
-  const hasLocalChangesRef = useRef(false);
-  const settleAllInFlightRef = useRef(false);
-
+  const [snapshot, setSnapshot] = useState<SettlementSnapshot | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [modal, setModal] = useState<ActiveModal>({ kind: "none" });
+  const [personFilter, setPersonFilter] = useState<{ userId: string; name: string } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [requestOpen, setRequestOpen] = useState(false);
-  const [requestPersonId, setRequestPersonId] = useState<string | null>(null);
-  const [paymentOpen, setPaymentOpen] = useState(false);
-  const [paymentPersonId, setPaymentPersonId] = useState<string | null>(null);
-  const [settleAllOpen, setSettleAllOpen] = useState(false);
+  const hasData = useRef(false);
 
   const pushToast = useCallback((message: string, tone: ToastTone = "success") => {
-    const id = `toast_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((current) => [...current.slice(-2), { id, message, tone }]);
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((current) => [...current, { id, message, tone }]);
+    window.setTimeout(() => setToasts((current) => current.filter((t) => t.id !== id)), 5000);
   }, []);
 
-  const dismissToast = useCallback((id: string) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
-  }, []);
+  const dismissToast = useCallback((id: string) => setToasts((current) => current.filter((t) => t.id !== id)), []);
+
+  const load = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const result = await fetchSettlementSnapshot(userId);
+      hasData.current = true;
+      setSnapshot(result);
+      setLoadError(null);
+    } catch (error) {
+      if (!hasData.current) setLoadError(error instanceof Error ? error.message : "Couldn't load settlements.");
+      else pushToast("Couldn't refresh settlements. Showing the last data.", "error");
+    }
+  }, [userId, pushToast]);
 
   useEffect(() => {
-    let active = true;
+    void load();
+  }, [load]);
 
-    fetchSettlementSnapshot()
-      .then((result) => {
-        if (!active || hasLocalChangesRef.current) return;
-        dispatch({ type: "hydrate", snapshot: result.data });
-        setDataSource(result.source);
-      })
-      .catch(() => {
-        // The sample workspace is already on screen. Nothing else is needed here.
-      });
+  if (loadError && !snapshot) {
+    return (
+      <div className="flex flex-col items-center gap-4 py-24 text-center">
+        <p role="alert" className="text-slate-600">
+          {loadError}
+        </p>
+        <Button
+          onClick={() => {
+            setLoadError(null);
+            void load();
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
-    return () => {
-      active = false;
-    };
-  }, []);
+  if (!snapshot) {
+    return (
+      <div className="flex justify-center py-24">
+        <Loader size="lg" label="Loading settlements" />
+      </div>
+    );
+  }
 
-  const {
-    requestEligible,
-    paymentEligible,
-    outstandingBalances,
-    totalOwed,
-    totalOwes,
-    owedCount,
-    owesCount,
-  } = useMemo(() => {
-    const requestPeople = state.balances.filter((person) => person.balance > 0);
-    const paymentPeople = state.balances.filter((person) => person.balance < 0);
-    const outstanding = state.balances.filter((person) => person.balance !== 0);
-    const owedTotal = requestPeople.reduce((sum, person) => sum + person.balance, 0);
-    const owesTotal = paymentPeople.reduce((sum, person) => sum + Math.abs(person.balance), 0);
+  const { summary, balances, history } = snapshot;
+  const requestEligible = balances.filter((b) => b.balance > 0);
+  const paymentEligible = balances.filter((b) => b.balance < 0);
+  const outstanding = balances.filter((b) => b.balance !== 0);
+  const allSettled = outstanding.length === 0;
 
-    return {
-      requestEligible: requestPeople,
-      paymentEligible: paymentPeople,
-      outstandingBalances: outstanding,
-      totalOwed: owedTotal,
-      totalOwes: owesTotal,
-      owedCount: requestPeople.length,
-      owesCount: paymentPeople.length,
-    };
-  }, [state.balances]);
-
-  const allSettled = outstandingBalances.length === 0;
-
-  const handleRequestPayment = useCallback(async (input: RequestPaymentInput) => {
-    hasLocalChangesRef.current = true;
-    const result = await requestPaymentRequest(input);
-    dispatch({ type: "add_request", record: result.data });
-    return result;
-  }, []);
-
-  const handleMakePayment = useCallback(async (input: MakePaymentInput) => {
-    hasLocalChangesRef.current = true;
-    const result = await makePaymentRequest(input);
-    dispatch({
-      type: "record_payment",
-      record: result.data,
-      amount: result.data.amount,
-    });
-    return result;
-  }, []);
-
-  const handleSettleAll = useCallback(async (outstanding: PersonBalance[]) => {
-    if (settleAllInFlightRef.current) {
-      throw new Error("A settlement is already in progress. Please wait for it to finish.");
-    }
-    if (outstanding.length === 0) {
-      throw new Error("There are no outstanding balances to settle.");
-    }
-
-    settleAllInFlightRef.current = true;
-    hasLocalChangesRef.current = true;
-
-    try {
-      const result = await settleAllBalances(outstanding);
-      if (result.data.length === 0) {
-        throw new Error("No settlements were recorded. Nothing changed.");
-      }
-      dispatch({ type: "settle_all", records: result.data });
-      return result;
-    } finally {
-      settleAllInFlightRef.current = false;
-    }
-  }, []);
-
-  const openRequestModal = (person?: PersonBalance) => {
-    setRequestPersonId(person?.id ?? null);
-    setRequestOpen(true);
-  };
-
-  const openPaymentModal = (person?: PersonBalance) => {
-    setPaymentPersonId(person?.id ?? null);
-    setPaymentOpen(true);
-  };
+  const openModal = (kind: "pay" | "request", person?: PersonBalance) => setModal({ kind, personId: person?.id ?? null });
+  const closeModal = () => setModal({ kind: "none" });
 
   const handleViewPersonHistory = (person: PersonBalance) => {
-    document.getElementById("settlement-history")?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-    pushToast(`Showing settlement history. Search for "${person.name}" to filter by this person.`, "info");
+    setPersonFilter({ userId: person.userId, name: person.name });
+    document.getElementById("settlement-history")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  async function handleMakePayment(input: MakePaymentInput): Promise<SettlementRecord> {
+    const record = await makePayment(input, userId);
+    await load();
+    pushToast(`Recorded ${formatINR(record.amount, record.currency)} paid to ${record.personName}.`);
+    return record;
+  }
+
+  async function handleRequestPayment(input: RequestPaymentInput): Promise<SettlementRecord> {
+    const record = await requestPayment(input, userId);
+    await load();
+    pushToast(`Requested ${formatINR(record.amount, record.currency)} from ${record.personName}.`);
+    return record;
+  }
+
+  async function handleSettleAll(selected: PersonBalance[], method: PaymentMethod): Promise<SettleAllResult> {
+    const result: SettleAllResult = { settled: 0, failed: [] };
+    // One at a time: each recorded payment changes the balances the next one is checked against.
+    for (const person of selected) {
+      const amount = Math.abs(person.balance);
+      try {
+        if (person.balance < 0) await makePayment({ person, amount, method }, userId);
+        else await recordReceived(person, amount, userId);
+        result.settled += 1;
+      } catch (error) {
+        result.failed.push({ name: person.name, message: error instanceof Error ? error.message : "Failed." });
+      }
+    }
+    await load();
+    if (result.settled > 0) pushToast(`Settled ${result.settled} ${result.settled === 1 ? "balance" : "balances"}.`);
+    return result;
+  }
+
+  async function handleComplete(record: SettlementRecord) {
+    await completeSettlement(record.id, userId);
+    await load();
+    pushToast(record.direction === "received" ? "Marked as received." : "Marked as paid.");
+  }
+
+  async function handleCancel(record: SettlementRecord) {
+    await cancelSettlement(record.id, userId);
+    await load();
+    pushToast("Request cancelled.", "info");
+  }
 
   return (
     <>
@@ -196,7 +175,7 @@ export default function SettlementPage() {
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-70" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
                 </span>
-                {dataSource === "mock" ? "Preview workspace" : "Settlement centre"}
+                Settlement centre
               </div>
               <h1 className="mt-4 text-[32px] font-bold leading-tight tracking-[-0.035em] text-[#0B1B3F] sm:text-[38px]">
                 Settlement
@@ -214,28 +193,32 @@ export default function SettlementPage() {
                 <ShieldCheck size={16} />
               </span>
               <span>
-                You review every balance
-                <span className="block text-[11px] text-slate-400">before a settlement is recorded.</span>
+                Payments are recorded, not sent
+                <span className="block text-[11px] text-slate-400">SplitX never moves money for you.</span>
               </span>
             </div>
           </header>
 
           <div className="mt-7 grid grid-cols-1 gap-5 xl:grid-cols-12">
-            <OverallBalance balance={state.overallBalance} className="xl:col-span-7" />
+            <OverallBalance
+              balance={summary.netBalance}
+              currency={summary.currency}
+              otherCurrencies={summary.otherCurrencies}
+              className="xl:col-span-7"
+            />
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:col-span-5 xl:grid-cols-1">
-              <OwedAmount amount={totalOwed} count={owedCount} />
-              <OwesAmount amount={totalOwes} count={owesCount} />
+              <OwedAmount amount={summary.totalOwed} count={summary.owedByCount} currency={summary.currency} />
+              <OwesAmount amount={summary.totalOwes} count={summary.owesToCount} currency={summary.currency} />
             </div>
           </div>
 
           <div className="mt-7 grid grid-cols-1 gap-6 xl:grid-cols-12 xl:gap-7">
             <div className="min-w-0 space-y-6 xl:col-span-8">
               <BalanceList
-                balances={state.balances}
-                onRequestPayment={openRequestModal}
-                onMakePayment={openPaymentModal}
+                balances={balances}
+                onRequestPayment={(person) => openModal("request", person)}
+                onMakePayment={(person) => openModal("pay", person)}
                 onViewHistory={handleViewPersonHistory}
-                isDemo={dataSource === "mock"}
               />
 
               <section
@@ -267,29 +250,29 @@ export default function SettlementPage() {
                     tone="request"
                     icon={BellRing}
                     title="Request Payment"
-                    description="Ask a friend who owes you to pay you back. Add a polite note and send one request."
+                    description="Create a pending request for a friend who owes you. Mark it as received once they pay."
                     actionLabel="Request payment"
                     footnote={
                       requestEligible.length > 0
                         ? `${requestEligible.length} ${requestEligible.length === 1 ? "person" : "people"} can pay you`
                         : "No one owes you right now"
                     }
-                    onOpen={() => openRequestModal()}
+                    onOpen={() => openModal("request")}
                     disabled={requestEligible.length === 0}
                   />
 
                   <SettlementCard
                     tone="payment"
                     icon={CreditCard}
-                    title="Make Payment"
-                    description="Pay someone you owe, pick a payment method, then review everything before you confirm."
-                    actionLabel="Make payment"
+                    title="Record Payment"
+                    description="Log a payment you made to someone you owe. Your balance updates straight away."
+                    actionLabel="Record payment"
                     footnote={
                       paymentEligible.length > 0
                         ? `${paymentEligible.length} ${paymentEligible.length === 1 ? "person" : "people"} to pay`
                         : "You don't owe anyone"
                     }
-                    onOpen={() => openPaymentModal()}
+                    onOpen={() => openModal("pay")}
                     disabled={paymentEligible.length === 0}
                   />
                 </div>
@@ -339,30 +322,30 @@ export default function SettlementPage() {
                   <dl className="mt-6 space-y-3 rounded-2xl bg-white/[0.07] p-4 ring-1 ring-white/10">
                     <div className="flex items-center justify-between gap-3 text-sm">
                       <dt className="text-white/65">People with open balances</dt>
-                      <dd className="font-bold tabular-nums text-white">{outstandingBalances.length}</dd>
+                      <dd className="font-bold tabular-nums text-white">{outstanding.length}</dd>
                     </div>
                     <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-sm">
                       <dt className="text-white/65">You&apos;ll receive</dt>
                       <dd
                         className={
-                          totalOwed > 0
+                          summary.totalOwed > 0
                             ? "font-bold tabular-nums text-emerald-300"
                             : "font-bold tabular-nums text-white/50"
                         }
                       >
-                        {totalOwed > 0 ? `+${formatINR(totalOwed)}` : formatINR(0)}
+                        {summary.totalOwed > 0 ? `+${formatINR(summary.totalOwed, summary.currency)}` : formatINR(0, summary.currency)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-sm">
                       <dt className="text-white/65">You&apos;ll pay</dt>
                       <dd
                         className={
-                          totalOwes > 0
+                          summary.totalOwes > 0
                             ? "font-bold tabular-nums text-rose-200"
                             : "font-bold tabular-nums text-white/50"
                         }
                       >
-                        {totalOwes > 0 ? `-${formatINR(totalOwes)}` : formatINR(0)}
+                        {summary.totalOwes > 0 ? `-${formatINR(summary.totalOwes, summary.currency)}` : formatINR(0, summary.currency)}
                       </dd>
                     </div>
                   </dl>
@@ -372,7 +355,7 @@ export default function SettlementPage() {
                     variant="primary"
                     size="lg"
                     className="mt-5 w-full"
-                    onClick={() => setSettleAllOpen(true)}
+                    onClick={() => setModal({ kind: "settleAll" })}
                     disabled={allSettled}
                   >
                     <span className="inline-flex items-center gap-2">
@@ -388,57 +371,48 @@ export default function SettlementPage() {
                   <p className="mt-3 text-center text-[11px] leading-5 text-white/50">
                     {allSettled
                       ? "No outstanding balances remain. New expenses will appear here."
-                      : "You'll see every balance before you confirm."}
+                      : "You choose which balances to include."}
                   </p>
 
                   <div className="mt-5 flex items-start gap-2 border-t border-white/10 pt-4 text-[11px] leading-5 text-white/55">
                     <Info size={14} className="mt-0.5 shrink-0 text-emerald-300" aria-hidden="true" />
-                    {dataSource === "mock"
-                      ? "Preview mode is active. Clearing balances updates this page only and never sends money."
-                      : "Confirmed settlements are sent to your SplitX backend."}
+                    Settling records the payments in your groups. Make sure the money has actually changed hands.
                   </div>
                 </div>
               </section>
             </aside>
           </div>
 
-          <div id="settlement-history" className="scroll-mt-24">
+          <div className="scroll-mt-24">
             <SettlementHistory
-              history={state.history}
-              isDemo={dataSource === "mock"}
+              history={history}
+              personFilter={personFilter}
+              onClearPersonFilter={() => setPersonFilter(null)}
+              onComplete={handleComplete}
+              onCancel={handleCancel}
               className="mt-6"
             />
           </div>
         </div>
       </div>
 
-      <RequestPaymentModal
-        open={requestOpen}
-        onClose={() => setRequestOpen(false)}
-        balances={state.balances}
-        initialPersonId={requestPersonId}
-        onRequest={handleRequestPayment}
-        onNotify={pushToast}
+      <PaymentModal
+        mode="request"
+        open={modal.kind === "request"}
+        onClose={closeModal}
+        people={requestEligible}
+        initialPersonId={modal.kind === "request" ? modal.personId : null}
+        onSubmit={handleRequestPayment}
       />
-
-      <MakePaymentModal
-        open={paymentOpen}
-        onClose={() => setPaymentOpen(false)}
-        balances={state.balances}
-        initialPersonId={paymentPersonId}
-        onPay={handleMakePayment}
-        onNotify={pushToast}
+      <PaymentModal
+        mode="pay"
+        open={modal.kind === "pay"}
+        onClose={closeModal}
+        people={paymentEligible}
+        initialPersonId={modal.kind === "pay" ? modal.personId : null}
+        onSubmit={handleMakePayment}
       />
-
-      <SettleAllModal
-        open={settleAllOpen}
-        onClose={() => setSettleAllOpen(false)}
-        balances={state.balances}
-        isDemo={dataSource === "mock"}
-        onSettleAll={handleSettleAll}
-        onNotify={pushToast}
-      />
-
+      <SettleAllModal open={modal.kind === "settleAll"} onClose={closeModal} balances={balances} onSettle={handleSettleAll} />
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </>
   );

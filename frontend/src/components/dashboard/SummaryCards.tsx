@@ -66,6 +66,7 @@ export default function SummaryCards({ summary }: SummaryCardsProps) {
   ];
 
   return (
+    <div>
     <section aria-label="Expense summary" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
       {cards.map(({ key, label, value, note, icon: Icon, card, tile, valueColor }) => (
         <div key={key} className={`flex items-start gap-4 rounded-2xl p-5 ${card}`}>
@@ -80,5 +81,15 @@ export default function SummaryCards({ summary }: SummaryCardsProps) {
         </div>
       ))}
     </section>
+    {summary.otherCurrencies.length > 0 && (
+      <p className="mt-3 text-sm text-slate-500">
+        Totals above are in {currency}. You also have balances in{" "}
+        {summary.otherCurrencies
+          .map((entry) => `${entry.currency} (${formatCurrency(entry.netBalance, entry.currency, { signed: true })})`)
+          .join(", ")}
+        .
+      </p>
+    )}
+    </div>
   );
 }

@@ -514,7 +514,7 @@ def complete_settlement(*, user, settlement) -> Settlement:
     with transaction.atomic():
         group = Group.objects.select_for_update().get(pk=settlement.group_id)
         locked = (
-            Settlement.objects.select_for_update()
+            Settlement.objects.select_for_update(of=("self",))
             .select_related("group", "paid_by", "paid_to")
             .get(pk=settlement.pk)
         )
@@ -560,7 +560,7 @@ def cancel_settlement(*, user, settlement) -> Settlement:
     with transaction.atomic():
         group = Group.objects.select_for_update().get(pk=settlement.group_id)
         locked = (
-            Settlement.objects.select_for_update()
+            Settlement.objects.select_for_update(of=("self",))
             .select_related("group", "paid_by", "paid_to")
             .get(pk=settlement.pk)
         )

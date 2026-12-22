@@ -21,7 +21,7 @@ import {
   isSameAvatar,
 } from "./avatarData";
 import { UserAvatar } from "./UserAvatar";
-import type { AvatarSelection, Sourced, ToastTone, UserProfile } from "./types";
+import type { AvatarSelection, ToastTone, UserProfile } from "./types";
 import { cn } from "./utils";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
@@ -29,7 +29,7 @@ const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
 interface AvatarGalleryProps {
   profile: UserProfile;
-  onSave: (avatar: AvatarSelection) => Promise<Sourced<UserProfile>>;
+  onSave: (avatar: AvatarSelection) => Promise<void>;
   onNotify?: (message: string, tone?: ToastTone) => void;
   className?: string;
 }
@@ -117,13 +117,8 @@ export function AvatarGallery({
     setSaving(true);
     setSaveError("");
     try {
-      const result = await onSave(pending);
-      onNotify?.(
-        result.source === "api"
-          ? "Avatar updated."
-          : "Avatar saved on this device in preview mode. Backend sync is pending.",
-        result.source === "api" ? "success" : "info",
-      );
+      await onSave(pending);
+      onNotify?.("Avatar updated.", "success");
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not save your avatar right now. Nothing was changed.");
     } finally {

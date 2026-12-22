@@ -6,14 +6,14 @@ import Button from "@/components/common/Button";
 import Input from "@/components/common/Input";
 import { ProfileModal } from "./ProfileModal";
 import { UserAvatar } from "./UserAvatar";
-import type { Sourced, ToastTone, UpdateProfileInput, UserProfile } from "./types";
+import type { ToastTone, UpdateProfileInput, UserProfile } from "./types";
 import { isValidEmail, isValidPhone } from "./utils";
 
 interface EditProfileModalProps {
   open: boolean;
   onClose: () => void;
   profile: UserProfile;
-  onSave: (input: UpdateProfileInput) => Promise<Sourced<UserProfile>>;
+  onSave: (input: UpdateProfileInput) => Promise<void>;
   onNotify?: (message: string, tone?: ToastTone) => void;
 }
 
@@ -85,17 +85,12 @@ export function EditProfileModal({
 
     setSaving(true);
     try {
-      const result = await onSave({
+      await onSave({
         fullName: fullName.trim(),
         email: email.trim(),
         phone: phone.trim(),
       });
-      onNotify?.(
-        result.source === "api"
-          ? "Profile updated."
-          : "Profile updated on this device in preview mode. Backend sync is pending.",
-        result.source === "api" ? "success" : "info",
-      );
+      onNotify?.("Profile updated.", "success");
       onClose();
     } catch (error) {
       setFormError(error instanceof Error ? error.message : "Could not save your profile right now. Nothing was changed.");

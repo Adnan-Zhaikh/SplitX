@@ -50,7 +50,15 @@ GROUP_TYPE_KEYWORDS = (
 
 
 def infer_group_type(group) -> str:
-    """Best-effort dashboard presentation type derived from name/description."""
+    """Presentation type of a group.
+
+    Uses the type the user chose when creating the group.  Groups saved as
+    "other" (including ones created before the type was stored) fall back to a
+    best-effort guess from the name/description.
+    """
+    stored = getattr(group, "group_type", None)
+    if stored and stored != "other":
+        return stored
     text = f"{group.name or ''} {group.description or ''}".lower()
     for group_type, keywords in GROUP_TYPE_KEYWORDS:
         if any(keyword in text for keyword in keywords):

@@ -1,9 +1,12 @@
-/** Authenticated user as returned by the current-user endpoint. */
+/** Authenticated user as returned by the profile/login endpoints. */
 export interface User {
   id: string;
   name: string;
   email: string;
+  phone?: string;
   avatarUrl?: string | null;
+  /** ISO date the account was created. */
+  joinedAt?: string;
 }
 
 /** Lightweight user reference used inside groups, expenses and settlements. */
@@ -20,21 +23,11 @@ export interface RegisterPayload {
   password: string;
 }
 
-/**
- * Raw auth response. The token field name differs between backends,
- * so lib/auth.ts reads whichever is present. Adjust there if needed.
- */
+/** Raw login/register response. */
 export interface AuthResponse {
-  token?: string;
   access?: string;
-  refresh?: string;
-  user?: User;
-}
-
-export interface RegisterResult {
-  /** True when registration also signed the user in. */
-  authenticated: boolean;
-  user: User | null;
+  csrf_token?: string;
+  user?: unknown;
 }
 
 export interface AuthContextValue {
@@ -42,7 +35,10 @@ export interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (payload: LoginPayload) => Promise<void>;
-  register: (payload: RegisterPayload) => Promise<RegisterResult>;
+  register: (payload: RegisterPayload) => Promise<void>;
   logout: () => Promise<void>;
+  /** Re-reads the signed-in user from the server (after a profile edit). */
   refreshUser: () => Promise<void>;
+  /** Signs the user out locally without calling the server (after account deletion). */
+  clearSession: () => void;
 }

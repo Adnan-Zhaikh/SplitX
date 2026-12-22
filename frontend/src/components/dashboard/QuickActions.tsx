@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ChevronRight, HandCoins, ScanLine, UserPlus, Users, type LucideIcon } from "lucide-react";
+import { ChevronRight, HandCoins, PlusCircle, ScanLine, UserPlus, Users, type LucideIcon } from "lucide-react";
 
 export interface QuickActionsProps {
+  onAddExpense: () => void;
   onScanReceipt: () => void;
   onCreateGroup: () => void;
   onInviteFriends: () => void;
@@ -35,19 +36,27 @@ function ActionBody({
   );
 }
 
-export default function QuickActions({ onScanReceipt, onCreateGroup, onInviteFriends }: QuickActionsProps) {
+export default function QuickActions({ onAddExpense, onScanReceipt, onCreateGroup, onInviteFriends }: QuickActionsProps) {
   return (
     <section aria-labelledby="quick-actions-heading">
       <h3 id="quick-actions-heading" className="mb-4 text-lg font-bold text-navy-900">
         Quick actions
       </h3>
       <div className="flex flex-col gap-3">
+        <button type="button" onClick={onAddExpense} className={CARD}>
+          <ActionBody
+            icon={PlusCircle}
+            tint="bg-pastel-mint text-brand-700"
+            title="Add expense"
+            description="Record a bill and split it with your group."
+          />
+        </button>
         <button type="button" onClick={onScanReceipt} className={CARD}>
           <ActionBody
             icon={ScanLine}
             tint="bg-pastel-lavender text-violet-600"
-            title="AI receipt scanner"
-            description="Pick a bill photo and pull out the items."
+            title="Scan receipt"
+            description="Upload a bill photo and we'll read the total."
           />
         </button>
         <button type="button" onClick={onCreateGroup} className={CARD}>
