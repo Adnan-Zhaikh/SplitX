@@ -275,6 +275,7 @@ def delete_account(user) -> None:
         user.full_name = "Deleted user"
         user.phone_number = ""
         user.profile_picture = None
+        user.avatar_preset = ""
         user.set_unusable_password()
         user.save()
 

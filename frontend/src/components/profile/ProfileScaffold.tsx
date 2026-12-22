@@ -48,7 +48,7 @@ export function ProfileScaffold({ controller, children }: ProfileScaffoldProps) 
   }
 
   return (
-    <ProfileShell darkMode={controller.preferences.darkMode}>
+    <ProfileShell>
       <div className="mx-auto w-full max-w-[1440px] px-4 pb-14 pt-6 sm:px-6 lg:px-8 lg:pt-8">
         <ProfileHeader
           profile={profile}

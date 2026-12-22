@@ -17,7 +17,8 @@ export async function createInvitation(groupId: string, email?: string): Promise
     id: toId(data.id),
     groupId: toId(data.group),
     code: toStr(data.token),
-    inviteUrl: toStr(data.invite_url),
+    // Built from the address this site is open on, so it can never point at the wrong host.
+    inviteUrl: `${window.location.origin}/invite/${encodeURIComponent(toStr(data.token))}`,
     email: toOptStr(data.email) ?? null,
     expiresAt: toOptStr(data.expires_at),
   };

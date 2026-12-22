@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { ApiError } from "@/lib/api";
-import { createCustomAvatar, createPresetAvatar, DEFAULT_AVATAR_ID, isPresetAvatarId } from "./avatarData";
+import { toAvatarSelection } from "./avatarData";
 import { DEFAULT_PREFERENCES } from "./preferences";
 import {
   changePasswordRequest,
@@ -14,7 +14,7 @@ import {
   updateProfileRequest,
   updateSettingsRequest,
 } from "./profileApi";
-import { clearDeviceSettings, loadDeviceSettings, saveDeviceSettings } from "./profileStorage";
+import { useTheme } from "@/context/ThemeContext";
 import type {
   AvatarSelection,
   ChangePasswordInput,
@@ -31,10 +31,8 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError || error instanceof Error ? error.message : fallback;
 }
 
-function profileFromUser(user: User, presetAvatarId: string | null): UserProfile {
-  const avatar: AvatarSelection = user.avatarUrl
-    ? createCustomAvatar(user.avatarUrl)
-    : createPresetAvatar(isPresetAvatarId(presetAvatarId) ? presetAvatarId : DEFAULT_AVATAR_ID);
+function profileFromUser(user: User): UserProfile {
+  const avatar = toAvatarSelection(user.avatarUrl);
   return {
     id: user.id,
     fullName: user.name,
@@ -50,26 +48,24 @@ function profileFromUser(user: User, presetAvatarId: string | null): UserProfile
  *
  * - The profile comes from the signed-in user (AuthContext), which is loaded from the API.
  * - Account settings load from and save to the API. Failures roll the change back and tell the person.
- * - Only dark mode and the chosen preset avatar are kept on this device.
+ * - Only the dark mode choice is kept on this device (see ThemeContext).
  */
 export function useProfileData() {
   const router = useRouter();
   const { user, refreshUser, logout: authLogout, clearSession } = useAuth();
   const userId = user?.id ?? "";
 
-  const [device, setDevice] = useState(() => loadDeviceSettings(userId));
-  const [preferences, setPreferences] = useState<UserPreferences>({
-    ...DEFAULT_PREFERENCES,
-    darkMode: device.darkMode,
-  });
+  const { darkMode, setDarkMode } = useTheme();
+  const [saved, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
+  const preferences = useMemo(() => ({ ...saved, darkMode }), [saved, darkMode]);
   const [preferencesSync, setPreferencesSync] = useState<PreferencesSyncState>("saving");
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const preferencesRef = useRef(preferences);
   preferencesRef.current = preferences;
 
   const profile = useMemo<UserProfile | null>(
-    () => (user ? profileFromUser(user, device.presetAvatarId) : null),
-    [user, device.presetAvatarId],
+    () => (user ? profileFromUser(user) : null),
+    [user],
   );
 
   const dismissToast = useCallback((id: string) => {
@@ -82,23 +78,19 @@ export function useProfileData() {
     window.setTimeout(() => setToasts((current) => current.filter((toast) => toast.id !== id)), 4500);
   }, []);
 
-  // Load this account's device settings and server settings once the user is known.
+  // Load this account's server settings once the user is known.
   useEffect(() => {
     if (!userId) return;
     let active = true;
-    const local = loadDeviceSettings(userId);
-    setDevice(local);
     setPreferencesSync("saving");
-    fetchSettings(local.darkMode)
+    fetchSettings(false)
       .then((loaded) => {
         if (!active) return;
         setPreferences(loaded);
         setPreferencesSync("synced");
       })
       .catch(() => {
-        if (!active) return;
-        setPreferences((current) => ({ ...current, darkMode: local.darkMode }));
-        setPreferencesSync("error");
+        if (active) setPreferencesSync("error");
       });
     return () => {
       active = false;
@@ -107,25 +99,18 @@ export function useProfileData() {
 
   const updateProfile = useCallback(
     async (input: UpdateProfileInput): Promise<void> => {
-      await updateProfileRequest(input, device.presetAvatarId);
+      await updateProfileRequest(input);
       await refreshUser();
     },
-    [device.presetAvatarId, refreshUser],
+    [refreshUser],
   );
 
   const saveAvatar = useCallback(
     async (avatar: AvatarSelection): Promise<void> => {
-      if (avatar.type === "preset" && isPresetAvatarId(avatar.avatarId)) {
-        const presetAvatarId = avatar.avatarId;
-        await updateAvatarRequest(avatar, device.presetAvatarId);
-        saveDeviceSettings(userId, { presetAvatarId });
-        setDevice((current) => ({ ...current, presetAvatarId }));
-      } else {
-        await updateAvatarRequest(avatar, device.presetAvatarId);
-      }
+      await updateAvatarRequest(avatar);
       await refreshUser();
     },
-    [device.presetAvatarId, refreshUser, userId],
+    [refreshUser],
   );
 
   const updatePreferences = useCallback(
@@ -134,8 +119,7 @@ export function useProfileData() {
       setPreferences(next);
 
       if (next.darkMode !== previous.darkMode) {
-        saveDeviceSettings(userId, { darkMode: next.darkMode });
-        setDevice((current) => ({ ...current, darkMode: next.darkMode }));
+        setDarkMode(next.darkMode);
       }
 
       const serverChanged =
@@ -157,7 +141,7 @@ export function useProfileData() {
         pushToast(errorMessage(error, "Couldn't save that setting. Try again."), "error");
       }
     },
-    [pushToast, userId],
+    [pushToast, setDarkMode],
   );
 
   const changePassword = useCallback(
@@ -178,11 +162,10 @@ export function useProfileData() {
   const deleteAccount = useCallback(
     async (password: string): Promise<void> => {
       await deleteAccountRequest(password);
-      clearDeviceSettings(userId);
       clearSession();
       router.push("/login");
     },
-    [clearSession, router, userId],
+    [clearSession, router],
   );
 
   return {

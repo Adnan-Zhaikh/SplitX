@@ -114,6 +114,7 @@ class User(AbstractUser):
         blank=True,
         null=True,
     )
+    avatar_preset = models.CharField(max_length=32, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

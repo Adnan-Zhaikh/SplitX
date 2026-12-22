@@ -36,9 +36,12 @@ ALLOWED_GROUP_IMAGE_TYPES = {
 
 
 def avatar_url_for_user(user, request):
-    """Absolute URL of a user's profile picture, or ``None``."""
-    if user is None or not getattr(user, "profile_picture", None):
+    """Picture URL, else ``preset:<id>`` for an illustrated avatar, else ``None``."""
+    if user is None:
         return None
+    if not getattr(user, "profile_picture", None):
+        preset = getattr(user, "avatar_preset", "")
+        return f"preset:{preset}" if preset else None
     try:
         url = user.profile_picture.url
     except ValueError:

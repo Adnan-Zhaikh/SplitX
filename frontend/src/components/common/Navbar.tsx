@@ -1,5 +1,6 @@
 "use client";
 
+import MemberAvatar from "@/components/dashboard/MemberAvatar";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -18,14 +19,6 @@ export interface NavbarProps {
 }
 
 type OpenMenu = "notifications" | "profile" | null;
-
-function initialsOf(name: string | undefined, email: string | undefined): string {
-  const source = name?.trim() || email || "?";
-  const parts = source.split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? "?";
-  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? "") : "";
-  return (first + last).toUpperCase();
-}
 
 const PROFILE_LINKS = [
   { label: "Profile", href: "/profile", icon: UserRound },
@@ -95,7 +88,6 @@ export default function Navbar({ title }: NavbarProps) {
     }
   }
 
-  const initials = initialsOf(user?.name, user?.email);
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/70 bg-white/90 px-4 backdrop-blur lg:px-8">
@@ -168,14 +160,7 @@ export default function Navbar({ title }: NavbarProps) {
             aria-expanded={openMenu === "profile"}
             className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-slate-100"
           >
-            {user?.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={user.avatarUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
-            ) : (
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white">
-                {initials}
-              </span>
-            )}
+            <MemberAvatar name={user?.name ?? user?.email ?? "?"} avatarUrl={user?.avatarUrl} size="sm" />
             <ChevronDown
               className={`h-4 w-4 text-slate-400 transition-transform ${openMenu === "profile" ? "rotate-180" : ""}`}
               aria-hidden="true"

@@ -123,7 +123,7 @@ export default function QRInvitation({ inviteUrl, groupName, loading = false, er
 
   return (
     <div className="flex flex-col items-center gap-5">
-      <div ref={qrWrapRef} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+      <div ref={qrWrapRef} className="rounded-2xl border border-slate-200 p-4 shadow-card" style={{ background: "#fff" }}>
         <QRCodeCanvas
           value={inviteUrl}
           size={512}

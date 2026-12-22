@@ -97,7 +97,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_avatar_url(self, obj):
         if not obj.profile_picture:
-            return None
+            return f"preset:{obj.avatar_preset}" if obj.avatar_preset else None
         try:
             url = obj.profile_picture.url
         except ValueError:
@@ -263,6 +263,7 @@ class ProfileUpdateSerializer(AliasInputMixin, serializers.ModelSerializer):
     )
     profile_picture = serializers.ImageField(required=False, allow_null=True)
     remove_profile_picture = serializers.BooleanField(write_only=True, required=False)
+    avatar_preset = serializers.RegexField(r"^[a-z]*$", max_length=32, required=False, allow_blank=True)
 
     class Meta:
         model = User
@@ -272,6 +273,7 @@ class ProfileUpdateSerializer(AliasInputMixin, serializers.ModelSerializer):
             "phone_number",
             "profile_picture",
             "remove_profile_picture",
+            "avatar_preset",
         )
 
     def validate_full_name(self, value):

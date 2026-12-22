@@ -1,16 +1,14 @@
 import { ENDPOINTS, apiClient, get, patch, post } from "@/lib/api";
 import { asRecord, toBool, toId, toOptStr, toStr } from "@/lib/normalize";
-import { createCustomAvatar, createPresetAvatar, DEFAULT_AVATAR_ID, isPresetAvatarId } from "./avatarData";
+import { toAvatarSelection } from "./avatarData";
 import { DEFAULT_PREFERENCES } from "./preferences";
 import type { AvatarSelection, ChangePasswordInput, UpdateProfileInput, UserPreferences, UserProfile } from "./types";
 
-/** Backend user JSON -> UserProfile. A custom picture wins; otherwise the device's preset, else the default. */
-export function normalizeProfile(raw: unknown, presetAvatarId: string | null): UserProfile {
+/** Backend user JSON -> UserProfile. */
+export function normalizeProfile(raw: unknown): UserProfile {
   const data = asRecord(raw);
   const avatarUrl = toOptStr(data.avatarUrl) ?? toOptStr(data.avatar_url);
-  const avatar: AvatarSelection = avatarUrl
-    ? createCustomAvatar(avatarUrl)
-    : createPresetAvatar(isPresetAvatarId(presetAvatarId) ? presetAvatarId : DEFAULT_AVATAR_ID);
+  const avatar = toAvatarSelection(avatarUrl);
   const email = toStr(data.email);
   return {
     id: toId(data.id),
@@ -35,39 +33,34 @@ export function normalizeSettings(raw: unknown, darkMode: boolean): UserPreferen
   };
 }
 
-export async function fetchProfile(presetAvatarId: string | null): Promise<UserProfile> {
-  return normalizeProfile(await get<unknown>(ENDPOINTS.profile), presetAvatarId);
-}
-
 export async function fetchSettings(darkMode: boolean): Promise<UserPreferences> {
   return normalizeSettings(await get<unknown>(ENDPOINTS.settings), darkMode);
 }
 
 /** Updates name, email and phone. Throws an ApiError with the server's message on failure. */
-export async function updateProfileRequest(input: UpdateProfileInput, presetAvatarId: string | null): Promise<UserProfile> {
+export async function updateProfileRequest(input: UpdateProfileInput): Promise<UserProfile> {
   const user = await patch<unknown>(ENDPOINTS.profile, {
     name: input.fullName.trim(),
     email: input.email.trim(),
     phone: input.phone.trim(),
   });
-  return normalizeProfile(user, presetAvatarId);
+  return normalizeProfile(user);
 }
 
 /**
- * Saves the avatar. A custom picture is uploaded to the account. Presets have no
- * backend field: choosing one removes the uploaded picture and remembers the preset on this device.
+ * Saves the avatar to the account: an uploaded picture, or a preset (which removes the picture).
  */
-export async function updateAvatarRequest(avatar: AvatarSelection, presetAvatarId: string | null): Promise<UserProfile | null> {
+export async function updateAvatarRequest(avatar: AvatarSelection): Promise<UserProfile | null> {
   if (avatar.type === "custom" && avatar.avatarUrl?.startsWith("data:")) {
     const blob = await (await fetch(avatar.avatarUrl)).blob();
     const form = new FormData();
     form.append("profile_picture", blob, `avatar.${blob.type.split("/")[1] || "png"}`);
     const response = await apiClient.patch<unknown>(ENDPOINTS.profile, form);
-    return normalizeProfile(response.data, presetAvatarId);
+    return normalizeProfile(response.data);
   }
   if (avatar.type === "preset") {
-    const user = await patch<unknown>(ENDPOINTS.profile, { remove_profile_picture: true });
-    return normalizeProfile(user, avatar.avatarId);
+    const user = await patch<unknown>(ENDPOINTS.profile, { remove_profile_picture: true, avatar_preset: avatar.avatarId });
+    return normalizeProfile(user);
   }
   return null;
 }

@@ -1,3 +1,6 @@
+import { getAvatarOption } from "@/components/profile/avatarData";
+import { resolveAvatar } from "@/lib/avatar";
+
 export interface MemberAvatarProps {
   name: string;
   avatarUrl?: string | null;
@@ -22,10 +25,23 @@ export function initialsOf(name: string): string {
 }
 
 export default function MemberAvatar({ name, avatarUrl, size = "md", className = "" }: MemberAvatarProps) {
-  if (avatarUrl) {
+  const { src, presetId } = resolveAvatar(avatarUrl);
+  const preset = getAvatarOption(presetId);
+  if (preset) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`${SIZES[size]} flex shrink-0 items-center justify-center rounded-full !text-xl ${className}`}
+        style={{ background: preset.gradient }}
+      >
+        {preset.emoji}
+      </span>
+    );
+  }
+  if (src) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={avatarUrl} alt="" className={`${SIZES[size]} shrink-0 rounded-full object-cover ${className}`} />
+      <img src={src} alt="" className={`${SIZES[size]} shrink-0 rounded-full object-cover ${className}`} />
     );
   }
   const hash = Array.from(name).reduce((sum, ch) => sum + ch.charCodeAt(0), 0);

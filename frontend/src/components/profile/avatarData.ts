@@ -1,3 +1,4 @@
+import { resolveAvatar } from "@/lib/avatar";
 import type { AvatarOption, AvatarSelection } from "./types";
 
 export const DEFAULT_AVATAR_ID = "fox";
@@ -58,6 +59,14 @@ export function createCustomAvatar(url: string): AvatarSelection {
     avatarId: null,
     avatarUrl: url,
   };
+}
+
+/** API value -> selection. With nothing chosen, initials are shown, as on every other page. */
+export function toAvatarSelection(value: string | null | undefined): AvatarSelection {
+  const { src, presetId } = resolveAvatar(value);
+  if (src) return createCustomAvatar(src);
+  if (isPresetAvatarId(presetId)) return createPresetAvatar(presetId);
+  return { type: "preset", avatarId: null, avatarUrl: null };
 }
 
 export function getDefaultAvatar(): AvatarSelection {

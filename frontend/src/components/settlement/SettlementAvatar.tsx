@@ -1,6 +1,8 @@
 "use client";
 
 import Image from "next/image";
+import { getAvatarOption } from "@/components/profile/avatarData";
+import { resolveAvatar } from "@/lib/avatar";
 import { cn, colorFromString, getInitials } from "./utils";
 
 type AvatarSize = "sm" | "md" | "lg" | "xl";
@@ -33,6 +35,8 @@ export function SettlementAvatar({
   size = "md",
   className,
 }: SettlementAvatarProps) {
+  const { src, presetId } = resolveAvatar(avatarUrl);
+  const preset = getAvatarOption(presetId);
   return (
     <span
       className={cn(
@@ -40,12 +44,12 @@ export function SettlementAvatar({
         SIZE_CLASSES[size],
         className,
       )}
-      style={{ backgroundColor: color ?? colorFromString(name) }}
+      style={preset ? { background: preset.gradient } : { backgroundColor: color ?? colorFromString(name) }}
       aria-hidden="true"
     >
-      {avatarUrl ? (
+      {src ? (
         <Image
-          src={avatarUrl}
+          src={src}
           alt=""
           width={80}
           height={80}
@@ -53,7 +57,7 @@ export function SettlementAvatar({
           className="h-full w-full object-cover"
         />
       ) : (
-        getInitials(name)
+        preset ? <span className="text-lg">{preset.emoji}</span> : getInitials(name)
       )}
     </span>
   );
